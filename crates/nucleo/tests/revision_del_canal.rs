@@ -7,15 +7,15 @@
 
 mod comun;
 
-use chrono::NaiveDateTime;
 use comun::{CarpetaTemporal, Entorno};
+use jiff::civil::DateTime as NaiveDateTime;
 use nucleo::plantillas::{self, EsqueletoGestor};
 use nucleo::proyecto::revision_del_canal::{self, AvisoDelCanal, Bandeja};
 
 const LIMITE: u64 = 12;
 
 fn hora(texto: &str) -> NaiveDateTime {
-    NaiveDateTime::parse_from_str(texto, "%Y-%m-%d %H:%M:%S").unwrap()
+    NaiveDateTime::strptime("%Y-%m-%d %H:%M:%S", texto).unwrap()
 }
 
 fn bandeja(nombre: &str, latido: &str) -> Bandeja {
@@ -103,8 +103,8 @@ fn avisa_de_dos_agentes_con_la_misma_ruta_o_una_carpeta_que_la_contiene() {
     );
     let bandejas = [
         bandeja("claude2.md", "2026-11-13 11:30"),
-        bandeja("codex.md", "2026-11-13 11:31"),
-        bandeja("gemini.md", "2026-11-13 11:32"),
+        bandeja("codex1.md", "2026-11-13 11:31"),
+        bandeja("gemini1.md", "2026-11-13 11:32"),
     ];
 
     assert_eq!(
@@ -201,9 +201,9 @@ fn el_resumen_del_equipo_lee_jefe_latidos_reservas_y_alertas() {
 #[test]
 fn el_identificador_de_un_agente_es_el_nombre_de_su_bandeja() {
     for (nombre, esperado) in [
-        ("Claude 1", Some("claude")),
+        ("Claude 1", Some("claude1")),
         ("Claude 2", Some("claude2")),
-        ("Codex", Some("codex")),
+        ("Codex", Some("codex1")),
         ("Programator 1", Some("programator")),
         ("Claude 0", None),
         ("Claude dos", None),

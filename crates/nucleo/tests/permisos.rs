@@ -149,3 +149,131 @@ fn la_preparacion_escribe_los_permisos_una_vez_y_respeta_un_archivo_roto() {
         .iter()
         .any(|a| a.starts_with(ARCHIVO_DE_CLAUDE)));
 }
+
+/// Un archivo de ajustes que ya existía se anota como actualizado, nunca como creado.
+#[test]
+fn un_archivo_de_ajustes_que_ya_existia_se_anota_como_actualizado() {
+    let carpeta = CarpetaTemporal::new();
+    let entorno = Entorno::default();
+    carpeta.escribir(ARCHIVO_DE_CLAUDE, "{}");
+
+    let informe = entorno.inicializar(carpeta.ruta(), None, None);
+    let tipos: Vec<_> = informe
+        .cambios()
+        .iter()
+        .filter(|c| c.archivo == ARCHIVO_DE_CLAUDE)
+        .map(|c| c.tipo)
+        .collect();
+    assert!(!tipos.is_empty());
+    assert!(
+        tipos.iter().all(|tipo| *tipo == TipoDeCambio::Actualizado),
+        "{tipos:?}"
+    );
+}
+
+/// La ruta del CLAUDE.md superior pasa a patrón glob con barras normales, con la
+/// letra de unidad también en minúscula; otro archivo no da patrones.
+#[test]
+fn el_claude_md_superior_da_sus_patrones_de_exclusion() {
+    use std::path::Path;
+    assert_eq!(
+        permisos::patrones_de_exclusion(Path::new("/espacio/CLAUDE.md")),
+        vec!["/espacio/CLAUDE.md".to_owned()]
+    );
+    assert_eq!(
+        permisos::patrones_de_exclusion(Path::new("D:\\Trabajo\\CLAUDE.md")),
+        vec![
+            "D:/Trabajo/CLAUDE.md".to_owned(),
+            "d:/Trabajo/CLAUDE.md".to_owned()
+        ]
+    );
+    assert!(permisos::patrones_de_exclusion(Path::new("/espacio/AGENTS.md")).is_empty());
+}
+
+/// Las exclusiones se añaden sin tocar lo demás, no se repiten y una clave rara no se toca.
+#[test]
+fn las_exclusiones_se_suman_a_lo_que_haya() {
+    let patrones = vec!["/espacio/CLAUDE.md".to_owned()];
+    let previo =
+        r#"{"permissions":{"allow":["Bash(ls *)"]},"claudeMdExcludes":["/otro/CLAUDE.md"]}"#;
+    let texto = escrito(permisos::fusionar_exclusiones(Some(previo), &patrones));
+    let valor: Value = serde_json::from_str(&texto).unwrap();
+    assert_eq!(
+        valor[permisos::CLAVE_DE_EXCLUSIONES],
+        serde_json::json!(["/otro/CLAUDE.md", "/espacio/CLAUDE.md"])
+    );
+    assert_eq!(permitidas(&texto), vec!["Bash(ls *)".to_owned()]);
+    assert_eq!(
+        permisos::fusionar_exclusiones(Some(&texto), &patrones),
+        Fusion::SinCambios
+    );
+    assert!(matches!(
+        permisos::fusionar_exclusiones(Some(r#"{"claudeMdExcludes":"x"}"#), &patrones),
+        Fusion::Ilegible(_)
+    ));
+}
+
+/// Con instrucciones del espacio de trabajo, la preparación excluye su CLAUDE.md para Claude
+/// Code una sola vez; sin ellas, no escribe la clave.
+#[test]
+fn la_preparacion_excluye_el_claude_md_superior() {
+    let carpeta = CarpetaTemporal::new();
+    let entorno = Entorno::default();
+    *entorno.fuente.texto.borrow_mut() = "Normas comunes.
+"
+    .to_owned();
+    let _ = entorno.inicializar(carpeta.ruta(), None, None);
+    let valor: Value = serde_json::from_str(&carpeta.leer(ARCHIVO_DE_CLAUDE)).unwrap();
+    assert_eq!(
+        valor[permisos::CLAVE_DE_EXCLUSIONES],
+        serde_json::json!([comun::RUTA_FICTICIA])
+    );
+    let segunda = entorno.inicializar(carpeta.ruta(), None, None);
+    assert!(!segunda
+        .cambios()
+        .iter()
+        .any(|c| c.archivo == ARCHIVO_DE_CLAUDE && c.tipo == TipoDeCambio::Actualizado));
+
+    let sin_entorno = CarpetaTemporal::new();
+    let _ = Entorno::default().inicializar(sin_entorno.ruta(), None, None);
+    let valor: Value = serde_json::from_str(&sin_entorno.leer(ARCHIVO_DE_CLAUDE)).unwrap();
+    assert!(valor.get(permisos::CLAVE_DE_EXCLUSIONES).is_none());
+}
+
+/// El gancho Stop del vigilante se añade una vez, junto a los ganchos del usuario,
+/// con el ejecutable del sistema; una forma rara de hooks no se toca.
+#[test]
+fn el_gancho_stop_se_suma_a_los_del_usuario() {
+    let comando = permisos::comando_del_gancho(false);
+    assert_eq!(
+        comando,
+        "${CLAUDE_PROJECT_DIR}/.gestor/vigilante/gestor-vigilante"
+    );
+    assert_eq!(permisos::comando_del_gancho(true), format!("{comando}.exe"));
+    let del_usuario = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mio"}]}]}}"#;
+    let texto = escrito(permisos::fusionar_gancho(Some(del_usuario), &comando));
+    let valor: Value = serde_json::from_str(&texto).unwrap();
+    let grupos = valor["hooks"]["Stop"].as_array().unwrap();
+    assert_eq!(grupos.len(), 2);
+    assert_eq!(grupos[0]["hooks"][0]["command"], "mio");
+    assert_eq!(
+        grupos[1],
+        serde_json::json!({"hooks": [{"type": "command", "command": comando, "args": ["--gancho"]}]})
+    );
+    assert_eq!(
+        permisos::fusionar_gancho(Some(&texto), &comando),
+        Fusion::SinCambios
+    );
+    assert!(matches!(
+        permisos::fusionar_gancho(Some(r#"{"hooks":[]}"#), &comando),
+        Fusion::Ilegible(_)
+    ));
+
+    let carpeta = CarpetaTemporal::new();
+    let _ = Entorno::default().inicializar(carpeta.ruta(), None, None);
+    let valor: Value = serde_json::from_str(&carpeta.leer(ARCHIVO_DE_CLAUDE)).unwrap();
+    assert_eq!(
+        valor["hooks"]["Stop"][0]["hooks"][0]["command"],
+        permisos::comando_del_gancho(cfg!(windows))
+    );
+}

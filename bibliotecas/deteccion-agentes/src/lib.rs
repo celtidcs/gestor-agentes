@@ -15,10 +15,19 @@
 //! ([`Cuenta::archivo_de_configuracion`]) y el ajuste de entorno con que abrir su consola
 //! ([`Cuenta::ajuste_de_entorno`]).
 //!
-//! Errores. La búsqueda no falla: una carpeta que no se puede leer simplemente no aporta
-//! cuentas.
+//! Errores. La búsqueda no se detiene por un fallo: una carpeta que no se puede leer no aporta
+//! cuentas, y las demás vías siguen. Si la carpeta personal existe pero no se puede leer,
+//! [`buscar_cuentas_con_fallos`] devuelve ese fallo ([`CarpetaIlegible`]) junto a las cuentas,
+//! para que el programa lo registre. Ningún fallo provoca un pánico.
 
 #![deny(missing_docs)]
+#![forbid(unsafe_code)]
+// Ningún fallo puede acabar en pánico fuera de las pruebas: un programa compilado con
+// panic = "abort" se cerraría entero por una búsqueda que sale mal.
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
 #![cfg_attr(test, deny(dead_code, unused_imports, unused_mut, unused_variables))]
 
 mod alta;
@@ -27,7 +36,10 @@ mod cuenta;
 mod herramienta;
 
 pub use alta::{validar_alta_manual, RechazoDeAlta};
-pub use busqueda::{buscar_cuentas, con_cuentas_manuales};
+pub use busqueda::{
+    buscar_cuentas, buscar_cuentas_con_fallos, con_cuentas_manuales, BusquedaDeCuentas,
+    CarpetaIlegible,
+};
 pub use cuenta::{AjusteDeEntorno, Cuenta, OrigenDeLaCuenta};
 pub use herramienta::Herramienta;
 

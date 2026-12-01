@@ -27,7 +27,8 @@ fn buscar_con(
     leer_variable: impl Fn(&str) -> Option<OsString>,
 ) -> Incorporacion {
     let manuales = cuentas::manuales_de(perfiles, personal);
-    let encontradas = cuentas_de_agentes::cuentas_del_equipo(personal, leer_variable, &manuales);
+    let encontradas =
+        cuentas_de_agentes::cuentas_del_equipo(personal, leer_variable, &manuales).cuentas;
     cuentas::incorporar_cuentas(perfiles, &encontradas, personal)
 }
 

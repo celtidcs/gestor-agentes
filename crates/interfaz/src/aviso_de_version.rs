@@ -67,7 +67,7 @@ pub fn registro_real() -> Registro {
     Arc::new(|fallo: &dyn fmt::Display| {
         eprintln!(
             "{}",
-            linea_de_registro(&fecha::iso(&chrono::Local::now()), fallo)
+            linea_de_registro(&fecha::iso(&jiff::ZonedDateTime::now()), fallo)
         );
     })
 }

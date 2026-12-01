@@ -289,6 +289,90 @@ fn anadir_perfil(perfiles: &mut Vec<PerfilDeAgente>, nuevo: PerfilDeAgente) {
     perfiles.insert(posicion, nuevo);
 }
 
+/// Cuenta que el usuario ha quitado de la lista de agentes. La búsqueda la sigue encontrando en el
+/// disco, pero no vuelve a añadir su perfil mientras esté descartada; darla de alta a mano la
+/// saca de la lista (ver [`podar_descartadas`]). Se guarda en datos/ con la configuración del equipo, así
+/// que la carpeta es la ruta completa de este equipo, sin «~».
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CuentaDescartada {
+    /// Herramienta de la cuenta.
+    #[serde(rename = "Tipo")]
+    pub tipo: HerramientaDelPerfil,
+    /// Carpeta de la cuenta.
+    #[serde(rename = "Carpeta")]
+    pub carpeta: PathBuf,
+}
+
+impl CuentaDescartada {
+    /// Si es la cuenta `cuenta`: misma herramienta y misma carpeta, con la regla de la
+    /// biblioteca ([`misma_carpeta`]).
+    fn es(&self, cuenta: &Cuenta) -> bool {
+        self.tipo == herramienta_del_perfil(cuenta.herramienta)
+            && misma_carpeta(&self.carpeta, &cuenta.carpeta)
+    }
+}
+
+/// Quita de `perfiles` el perfil de identidad `nombre` («Claude 3») y devuelve la cuenta que hay
+/// que descartar para que la búsqueda no lo vuelva a añadir: la suya si es de Claude o Codex, que
+/// son las únicas que la búsqueda añade sola, y ninguna para Gemini y Programator. Nada si no hay
+/// ningún perfil con ese nombre, y entonces no cambia nada.
+pub fn quitar_perfil(
+    perfiles: &mut Vec<PerfilDeAgente>,
+    nombre: &str,
+    personal: &Path,
+) -> Option<Option<CuentaDescartada>> {
+    let posicion = perfiles
+        .iter()
+        .position(|perfil| perfil.nombre() == nombre)?;
+    let quitado = perfiles.remove(posicion);
+    let descartada = herramienta_de_la_biblioteca(quitado.tipo())
+        .filter(|herramienta| herramienta.admite_alta_manual())
+        .and_then(|_| carpeta_de_la_cuenta(&quitado, personal))
+        .map(|carpeta| CuentaDescartada {
+            tipo: quitado.tipo(),
+            carpeta,
+        });
+    Some(descartada)
+}
+
+/// Las cuentas encontradas menos las descartadas, para pasarlas a [`incorporar_cuentas`].
+#[must_use]
+pub fn sin_descartadas(cuentas: &[Cuenta], descartadas: &[CuentaDescartada]) -> Vec<Cuenta> {
+    cuentas
+        .iter()
+        .filter(|cuenta| !descartadas.iter().any(|descartada| descartada.es(cuenta)))
+        .cloned()
+        .collect()
+}
+
+/// Añade `nueva` a las descartadas si no estaba ya. Devuelve si la ha añadido.
+pub fn descartar(descartadas: &mut Vec<CuentaDescartada>, nueva: CuentaDescartada) -> bool {
+    let repetida = descartadas
+        .iter()
+        .any(|ya| ya.tipo == nueva.tipo && misma_carpeta(&ya.carpeta, &nueva.carpeta));
+    if repetida {
+        return false;
+    }
+    descartadas.push(nueva);
+    true
+}
+
+/// Saca de las descartadas las cuentas que vuelven a tener perfil, porque el usuario las ha dado
+/// de alta a mano. Devuelve si ha quitado alguna.
+pub fn podar_descartadas(
+    descartadas: &mut Vec<CuentaDescartada>,
+    perfiles: &[PerfilDeAgente],
+    personal: &Path,
+) -> bool {
+    let con_perfil: Vec<Cuenta> = perfiles
+        .iter()
+        .filter_map(|perfil| cuenta_del_perfil(perfil, personal))
+        .collect();
+    let antes = descartadas.len();
+    descartadas.retain(|descartada| !con_perfil.iter().any(|cuenta| descartada.es(cuenta)));
+    descartadas.len() != antes
+}
+
 /// Por qué no se puede dar de alta una cuenta a mano.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AltaRechazada {

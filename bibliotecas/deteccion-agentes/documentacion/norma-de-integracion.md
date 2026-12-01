@@ -11,7 +11,7 @@ Si un programa necesita apartarse de una regla, la desviación se anota en su ap
 ## N1. La copia de la biblioteca
 
 1. Va en `bibliotecas/deteccion-agentes/`, en la raíz del programa. Ninguna otra ruta.
-2. Es una copia íntegra de una versión etiquetada de este repositorio (`vX.Y.Z`): `Cargo.toml`, `Cargo.lock`, `LICENSE`, `README.md`, `src/`, `examples/` y `documentacion/`. Sin `target/`, sin `.gitignore` y sin `mejoras.md`.
+2. Es una copia íntegra de una versión etiquetada de este repositorio (`vX.Y.Z`): `Cargo.toml`, `Cargo.lock`, `LICENSE`, `README.md`, `src/`, `examples/`, `tests/` y `documentacion/`. Sin `target/`, sin `.gitignore` y sin `mejoras.md`.
 3. Se copian los bytes de la etiqueta con `git cat-file blob vX.Y.Z:<ruta>`, archivo por archivo. No uses `git archive` en Windows: con `core.autocrlf=true` entrega los archivos con CRLF y la copia deja de ser idéntica.
 4. No se edita dentro del programa. Un fallo o una necesidad se anota en el registro común; el cambio se hace en este repositorio, se etiqueta y se vuelve a copiar.
 5. Para saber qué versión lleva un programa, mira el `version` de `bibliotecas/deteccion-agentes/Cargo.toml`.
@@ -30,7 +30,7 @@ deteccion-agentes = { path = "bibliotecas/deteccion-agentes" }
 
 ## N3. Un solo módulo conecta la biblioteca
 
-1. El programa tiene **un** módulo, llamado `cuentas_de_agentes`, que es el único que llama a `buscar_cuentas` y `con_cuentas_manuales`. Se copia de `examples/integracion_de_referencia.rs`.
+1. El programa tiene **un** módulo, llamado `cuentas_de_agentes`, que es el único que llama a `buscar_cuentas` (o `buscar_cuentas_con_fallos`) y `con_cuentas_manuales`. Se copia de `examples/integracion_de_referencia.rs`.
 2. Fuera de ese módulo solo se usan los tipos `Cuenta`, `Herramienta`, `OrigenDeLaCuenta` y `AjusteDeEntorno`, y los métodos de `Cuenta` y `Herramienta` (para guardar, mostrar o lanzar una cuenta ya encontrada).
 3. Ningún archivo del programa contiene una carpeta de cuenta concreta (`.claude2`, `.codex-trabajo`...) ni la ruta de un archivo de configuración de una herramienta. Las pruebas sí, dentro de carpetas temporales.
 
@@ -44,7 +44,7 @@ deteccion-agentes = { path = "bibliotecas/deteccion-agentes" }
 
 1. Se busca cada vez que el programa va a mostrar o usar las cuentas: al abrir su ventana de conexiones y antes de registrar un servidor o abrir una consola. Así aparece una cuenta creada después sin reiniciar el programa.
 2. Nunca en cada fotograma ni en un bucle: la búsqueda lee el disco. Si la interfaz necesita la lista en cada repintado, guarda la última búsqueda y la renueva en los momentos de N5.1.
-3. La búsqueda no devuelve errores. Una carpeta ilegible no aporta cuentas; no hace falta registrar nada.
+3. La búsqueda no se detiene por un fallo: una carpeta ilegible no aporta cuentas y las demás vías siguen. Si el programa tiene registro de fallos, usa `buscar_cuentas_con_fallos` y registra `carpeta_personal_ilegible` cuando venga (`CarpetaIlegible` implementa `Display`). Una carpeta personal que no existe no es un fallo. No se muestra a la persona como un error: basta con que diga que no ha encontrado agentes (N4.1).
 
 ## N6. Alta manual
 
@@ -84,6 +84,8 @@ En carpetas temporales propias y con una función de variables propia, sin tocar
 
 Además, si el programa registra servidores MCP: registrar en la segunda cuenta no cambia el archivo de la primera.
 
+Además, si el programa usa `buscar_cuentas_con_fallos` (desde la 0.3.0; la referencia todavía usa `buscar_cuentas`): con un archivo en lugar de la carpeta personal, el fallo se registra y no se muestra como error; con una carpeta personal que no existe, no se registra nada (N5.3; guía, apartado 10).
+
 ## N11. Actualizar la copia
 
 1. Copia la versión etiquetada nueva sobre `bibliotecas/deteccion-agentes/` (N1).
@@ -101,7 +103,7 @@ Quien verifica marca cada punto ejecutando o mirando el archivo, nunca de memori
 - [ ] N2: dependencia por ruta; las pruebas de la copia corren en las puertas y en la CI.
 - [ ] N3: un `grep` de `buscar_cuentas` y `con_cuentas_manuales` solo los encuentra en `cuentas_de_agentes`; un `grep` de `.claude2`, `.codex-` y `mcp_config.json` fuera de las pruebas no encuentra nada.
 - [ ] N4: la carpeta personal sale de `USERPROFILE`/`HOME`; ningún `set_var` de `CLAUDE_CONFIG_DIR` ni `CODEX_HOME`.
-- [ ] N5: ninguna búsqueda dentro del bucle de dibujado.
+- [ ] N5: ninguna búsqueda dentro del bucle de dibujado. Si el programa usa `buscar_cuentas_con_fallos`, un `grep` de `carpeta_personal_ilegible` en `cuentas_de_agentes` lo encuentra pasado al registro, no descartado ni mostrado como error.
 - [ ] N6: el alta manual solo ofrece `Herramienta::con_alta_manual()`, se valida con `validar_alta_manual` antes de guardarse y las manuales pasan por `con_cuentas_manuales` sin filtro propio.
 - [ ] N7: el registro MCP usa `archivo_de_configuracion`.
 - [ ] N8: la consola aplica siempre `ajuste_de_entorno` (una mutación que no lo aplique en la cuenta por defecto da rojo).

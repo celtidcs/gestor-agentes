@@ -13,11 +13,11 @@ El programa tarda mucho en abrirse la primera vez
 Es normal. El antivirus revisa entero un ejecutable nuevo la primera vez que se abre. Las siguientes veces arranca mucho más rápido.
 
 
-Sale un mensaje que dice que egui_glow necesita OpenGL 2.0 y el programa no se abre
+El programa dice que el equipo no da OpenGL 2.0, o que egui_glow lo necesita, y no se abre
 
 El programa dibuja su ventana con OpenGL, y en ese ordenador no hay OpenGL 2.0 o superior. Pasa sobre todo en máquinas virtuales, cuyo adaptador gráfico virtual no lo ofrece, y en ordenadores sin el controlador de su tarjeta gráfica.
 
-En Windows tiene un arreglo sencillo y gratuito: instala desde la Microsoft Store el complemento de Microsoft llamado OpenCL, OpenGL, and Vulkan Compatibility Pack, que añade OpenGL moderno a Windows. También se puede instalar desde PowerShell con esta orden:
+En Windows el programa lo detecta y te pregunta si quieres abrir la Microsoft Store para instalar el arreglo, que es sencillo y gratuito: instala desde la Microsoft Store el complemento de Microsoft llamado OpenCL, OpenGL, and Vulkan Compatibility Pack, que añade OpenGL moderno a Windows. También se puede instalar desde PowerShell con esta orden:
 
 winget install --id 9NQPSL29BFFF --source msstore
 
@@ -54,9 +54,9 @@ Codex aparece como no encontrado aunque tengo Codex instalado
 Lo más probable es que tengas la aplicación de escritorio de Codex, la que se descarga de la Microsoft Store. Gestor Agentes abre la versión de terminal de Codex, que es otro programa. La aplicación de la Store lleva dentro un archivo codex.exe, pero no funciona por su cuenta en una terminal: si lo ejecutas, responde que no tiene un paquete local completo y que instales la versión de terminal. Instala Codex de terminal con el instalador oficial de OpenAI, como explica el Manual de uso, y después cierra y vuelve a abrir Gestor Agentes.
 
 
-Codex instalado con npm no recibe bien un argumento
+Codex instalado con npm en Windows
 
-Si instalaste Codex con npm en Windows, el programa que se ejecuta es un archivo intermedio llamado codex.cmd, y Windows lo pasa por su intérprete de órdenes clásico. Ese intérprete da un significado especial a algunos caracteres, como el ampersand y el signo de porcentaje. Te afecta si la ruta de la carpeta del proyecto lleva esos caracteres, porque la aplicación también la pasa en los argumentos de Codex para que llegue a las órdenes que ejecuta, o si has añadido al perfil de Codex argumentos extra que los lleven: en ese caso no le llegarían intactos a Codex. Si lo necesitas, instala Codex con el instalador oficial de OpenAI, que deja un codex.exe sin ese intermediario.
+Gestor Agentes lee el lanzador codex.cmd que instala npm. Si reconoce el lanzador y encuentra Node y su guion, abre Node directamente. Así, caracteres como el ampersand, el signo de porcentaje y el acento circunflejo llegan intactos en la ruta del proyecto y los argumentos del perfil. Si el lanzador tiene otro formato o falta Node o el guion, la aplicación abre el archivo codex.cmd. En ese caso, cmd.exe puede volver a interpretar esos caracteres. Si esto te afecta, instala Codex con el instalador oficial de OpenAI, que proporciona codex.exe.
 
 
 El agente se abre pero no hace nada hasta que le escribo
@@ -115,9 +115,9 @@ Al pulsar un botón sale una ventana titulada Perfil incompleto
 Al perfil de ese agente le falta un dato imprescindible. Casi siempre es la ruta de Programator, que no se busca solo. Escríbela en la pestaña Agentes y pulsa Guardar rutas. La ventana dice también en qué archivo de la carpeta datos está el perfil, por si prefieres corregirlo a mano.
 
 
-Al abrir Gemini dice que no se pueden leer los proyectos de Antigravity
+Al abrir Gemini la terminal dice que han aparecido varios proyectos de agy
 
-La aplicación abre agy dentro del proyecto de Antigravity que tiene la carpeta del proyecto, para que no trabaje en otro, y si no hay ninguno le pide a agy que lo cree. Para saberlo lee los proyectos que Antigravity guarda en la carpeta .gemini/config/projects de tu carpeta personal. Si no entiende ninguno, porque no hay o porque una versión nueva de agy los guarda de otra forma, no abre agy. Abre una vez esa carpeta como proyecto en Antigravity y vuelve a pulsar el botón.
+La aplicación abre agy dentro del proyecto de Antigravity que tiene la carpeta del proyecto, para que no trabaje en otro, y si no hay ninguno le pide a agy que lo cree. Para saberlo lee los proyectos que Antigravity guarda en la carpeta .gemini/config/projects de tu carpeta personal. Si no los entiende, porque una versión nueva de agy los guarda de otra forma, abre agy con un proyecto nuevo y anota los que había; en la apertura siguiente, si ha aparecido exactamente uno, lo toma como el de esa carpeta. Si han aparecido varios, por ejemplo porque has creado otros proyectos en Antigravity entre medias, no adivina cuál es: vuelve a abrir uno nuevo y la terminal lo avisa. Si sabes cuál es el de la carpeta, escribe su id, que es el nombre de su archivo en .gemini/config/projects sin la extensión, en el archivo agy-proyecto.txt de la carpeta del agente, dentro de .gestor, y vuelve a pulsar el botón.
 
 
 El agente dice que no está en la carpeta del proyecto y se para
@@ -139,13 +139,13 @@ Al abrir un proyecto aparece una ventana con un informe
 
 La ventana se titula Preparación, seguido del nombre del proyecto, y sale cuando la aplicación ha hecho algo que conviene que sepas. Tiene hasta tres apartados: Errores, Avisos y Cambios. Ninguno impide trabajar.
 
-Si habla de una copia exacta o de un archivo respaldado, es que AGENTS.md o CLAUDE.md tenían texto que no había escrito la aplicación: instrucciones de una versión anterior, o algo que alguien escribió a mano. No se ha perdido nada: el original está en la carpeta .gestor\respaldos del proyecto. Si el proyecto venía de una versión anterior, lo propio del proyecto está además en .gestor\instrucciones-del-proyecto.md, dentro de un bloque pendiente de revisar. No tienes que hacer nada: el primer agente que arranque en el proyecto lo revisa por su cuenta antes de ponerse con otra cosa, y te preguntará si alguna regla le plantea dudas. Lo que quieras añadir a las instrucciones de un proyecto, escríbelo en ese archivo, no en AGENTS.md.
+Si el informe habla de una copia exacta o de un archivo respaldado, AGENTS.md o CLAUDE.md contenían instrucciones de una versión anterior o texto escrito a mano. Encontrarás el original en la carpeta .gestor\respaldos del proyecto. Si la aplicación creó el archivo de instrucciones propio al preparar el proyecto, reunió en él las instrucciones anteriores bajo el título Instrucciones anteriores del proyecto. Para añadir reglas del proyecto, escribe en .gestor\instrucciones-del-proyecto.md.
 
-Si habla de archivos llevados al archivo, es que el proyecto tenía archivos del sistema de trabajo anterior, como GEMINI.md o la memoria compartida. Están ahora en la carpeta .gestor\archivo del proyecto, con la ruta que dice el informe. El agente que revise las instrucciones mira si alguno guardaba una tarea a medias y la recoge.
+Si el informe indica que se archivaron archivos de un sistema de trabajo anterior, como GEMINI.md o la memoria compartida, puedes consultar las copias en .gestor\archivo, en las rutas que indica el informe. Los agentes siguen las instrucciones del archivo propio del proyecto.
 
 Si dice que una bandeja mide más de lo debido, es que el buzón de algún agente en .gestor\canal ha crecido sin limpiarse. El aviso dice qué archivo es, cuánto mide y el límite, que son 16.384 bytes si no lo has cambiado. Díselo a ese agente para que pase lo ya resuelto a su histórico. El aviso sale abras el agente que abras, porque es del proyecto, y deja de salir en cuanto la bandeja vuelve a su tamaño. Cuando va solo, sin ningún error ni ningún archivo respaldado, llevado al archivo o pasado al formato nuevo, este aviso no abre esta ventana: lo verás resumido en la barra de estado, y los agentes lo leen en .gestor/avisos-de-preparacion.md.
 
-Si dice que las marcas estaban dañadas, un archivo de instrucciones antiguo tenía las líneas de marca mal puestas. Como la aplicación no sabía con seguridad qué parte era suya, ha guardado la copia del original en .gestor\respaldos y ha pasado el texto entero al bloque pendiente de revisar, sin descartar nada. El agente que revise el bloque quitará lo que sobre.
+Si el informe dice que las marcas de un archivo de instrucciones anterior estaban dañadas, la aplicación conservó todo su contenido al crear el archivo propio del proyecto. Lo encontrarás como texto normal bajo el título Instrucciones anteriores del proyecto. Si vas a revisar ese texto, puedes consultar la copia exacta del archivo original.
 
 Si dice que no se ha podido comprobar git, el proyecto se ha preparado igualmente, pero sin repositorio. Instala git y vuelve a abrir el proyecto.
 

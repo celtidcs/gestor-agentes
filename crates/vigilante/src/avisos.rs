@@ -3,7 +3,8 @@
 //! ([`entrega::toca_entregar`]). Las horas llegan como argumentos, en segundos desde 1970.
 
 use canal::contrato::{
-    ETIQUETA_DE_ENCARGO, ETIQUETA_DE_MUTACION, ETIQUETA_DE_RESPUESTA, SEPARADOR_DE_ETIQUETAS,
+    ETIQUETA_DE_ENCARGO, ETIQUETA_DE_EQUIPO, ETIQUETA_DE_MUTACION, ETIQUETA_DE_RESPUESTA,
+    SEPARADOR_DE_ETIQUETAS,
 };
 
 use canal::identidad::Identidad;
@@ -13,10 +14,11 @@ use crate::pasada::{Cambio, Resultado};
 use crate::puertos::Entregador;
 
 /// Etiquetas en el orden en que se escriben en avisos.log.
-const ORDEN_DE_ETIQUETAS: [&str; 3] = [
+const ORDEN_DE_ETIQUETAS: [&str; 4] = [
     ETIQUETA_DE_ENCARGO,
     ETIQUETA_DE_RESPUESTA,
     ETIQUETA_DE_MUTACION,
+    ETIQUETA_DE_EQUIPO,
 ];
 
 /// Etiquetas de un cambio.
@@ -29,6 +31,9 @@ fn etiquetas_del_cambio(cambio: &Cambio) -> Vec<&'static str> {
     }
     if cambio.mutacion {
         etiquetas.push(ETIQUETA_DE_MUTACION);
+    }
+    if cambio.equipo {
+        etiquetas.push(ETIQUETA_DE_EQUIPO);
     }
     etiquetas
 }

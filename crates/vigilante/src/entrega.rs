@@ -10,6 +10,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,12 @@ pub const MINIMO_ENTRE_ENTREGAS_SEGUNDOS: u64 = 30;
 /// Segundos que se espera a `codex queue` antes de darlo por fallido: una orden atascada no puede
 /// parar la vigilancia (el mismo tope que el puente probado).
 pub const ESPERA_MAXIMA: Duration = Duration::from_secs(30);
+
+/// Lo que se espera, una vez terminado `codex queue`, a que se cierren su salida y su error. Su
+/// salida son unas pocas líneas que llegan antes de que el proceso termine, así que una espera más
+/// larga solo puede venir de un descendiente que heredó la tubería y la mantiene abierta; sin este
+/// tope, el vigilante persistente se quedaría parado hasta que ese descendiente terminase.
+pub const PLAZO_DE_LECTURA_TRAS_TERMINAR: Duration = Duration::from_secs(2);
 
 /// Cada cuánto se mira si `codex queue` ha terminado.
 const CADENCIA_DE_ESPERA: Duration = Duration::from_millis(200);
@@ -216,10 +223,12 @@ pub fn entregar(codex: &Path, raiz: &Path, hilo: &str, mensaje: &str) -> Resulta
 /// Espera a que `hijo` termine, como mucho `espera`, y devuelve su código y su salida, la normal
 /// y la de error juntas. Las dos se leen en hilos aparte mientras tanto: si nadie las vaciara, un
 /// hijo que escribe más de lo que cabe en la tubería se quedaría bloqueado hasta el tiempo máximo.
+/// Al terminar, las dos tienen que cerrarse antes de [`PLAZO_DE_LECTURA_TRAS_TERMINAR`].
 ///
 /// # Errors
 ///
-/// El motivo, si no termina a tiempo o no se puede saber si ha terminado.
+/// El motivo, si no termina a tiempo, no se puede saber si ha terminado o su salida sigue abierta
+/// pasado el plazo.
 pub fn esperar_salida(mut hijo: Child, espera: Duration) -> Result<(Option<i32>, String), String> {
     let lector_salida = hijo.stdout.take().map(leer_en_hilo);
     let lector_error = hijo.stderr.take().map(leer_en_hilo);
@@ -237,25 +246,60 @@ pub fn esperar_salida(mut hijo: Child, espera: Duration) -> Result<(Option<i32>,
             Err(error) => return Err(error.to_string()),
         }
     };
-    let salida = format!("{}\n{}", recoger(lector_salida), recoger(lector_error));
+    let salida = recoger_con_plazo(
+        [lector_salida, lector_error],
+        PLAZO_DE_LECTURA_TRAS_TERMINAR,
+    )?;
     Ok((estado.code(), salida))
 }
 
-/// Lee una tubería entera en un hilo aparte.
-fn leer_en_hilo<R: Read + Send + 'static>(mut tuberia: R) -> thread::JoinHandle<Vec<u8>> {
+/// Tubería que se lee entera en un hilo aparte; su contenido llega cuando se cierra.
+pub struct Lector(mpsc::Receiver<Vec<u8>>);
+
+/// Empieza a leer `tuberia` entera en un hilo aparte. Si nadie recoge el resultado, el hilo
+/// termina solo cuando la tubería se cierra.
+pub fn leer_en_hilo<R: Read + Send + 'static>(mut tuberia: R) -> Lector {
+    let (envio, recepcion) = mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
         // Un error de lectura deja lo leído hasta entonces; la salida solo sirve para interpretar
         // el resultado y anotarlo.
         let _ = tuberia.read_to_end(&mut bytes);
-        bytes
-    })
+        // Si ya nadie espera porque se pasó el plazo, el envío falla y da igual.
+        let _ = envio.send(bytes);
+    });
+    Lector(recepcion)
 }
 
-/// Lo que leyó un hilo, como texto.
-fn recoger(lector: Option<thread::JoinHandle<Vec<u8>>>) -> String {
-    lector
-        .and_then(|hilo| hilo.join().ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-        .unwrap_or_default()
+/// Junta, en orden y separado por saltos de línea, lo que leyó cada lector; uno ausente cuenta
+/// como vacío. Todos comparten un mismo `plazo`, contado desde la llamada.
+///
+/// # Errors
+///
+/// El motivo, si alguna tubería sigue abierta pasado el plazo: la retiene un descendiente.
+pub fn recoger_con_plazo<const N: usize>(
+    lectores: [Option<Lector>; N],
+    plazo: Duration,
+) -> Result<String, String> {
+    let limite = Instant::now() + plazo;
+    let mut textos = Vec::with_capacity(N);
+    for lector in lectores {
+        let Some(Lector(recepcion)) = lector else {
+            textos.push(String::new());
+            continue;
+        };
+        let restante = limite.saturating_duration_since(Instant::now());
+        match recepcion.recv_timeout(restante) {
+            Ok(bytes) => textos.push(String::from_utf8_lossy(&bytes).into_owned()),
+            // El hilo terminó sin enviar nada: no hay salida que añadir.
+            Err(RecvTimeoutError::Disconnected) => textos.push(String::new()),
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(format!(
+                    "salida sin cerrar en {} ms: un descendiente la retiene",
+                    plazo.as_millis()
+                ));
+            }
+        }
+    }
+    Ok(textos.join("\n"))
 }

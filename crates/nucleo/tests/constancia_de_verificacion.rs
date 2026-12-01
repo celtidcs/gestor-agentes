@@ -44,3 +44,23 @@ fn el_apartado_no_nombra_a_ningun_agente() {
         assert!(!apartado.contains(nombre), "nombra a {nombre}");
     }
 }
+
+/// Lo que la 3.10.0 añade de la guía para trabajar con Gemini que no estaba ya: la marca de fin
+/// del registro, el lote de mutaciones entero al entregar, cada roja en su prueba, y tres
+/// señales de alarma más. Se buscan en toda la consulta.
+const DE_LA_GUIA_DE_GEMINI: [&str; 6] = [
+    "El registro termina con la fecha y hora de fin y una marca de fin",
+    "tiene que fallar en la prueba que vigila lo que rompe",
+    "la salida entera del lote de mutaciones del encargo",
+    "«local» o «Windows local» sin nombrar la máquina virtual",
+    "un commit «actualizado»",
+    "reservas ajenas que desaparecen de `estado.md`",
+];
+
+#[test]
+fn verificacion_recoge_lo_que_faltaba_de_la_guia_de_gemini() {
+    let texto = DocumentoDeConsulta::Verificacion.texto();
+    for frase in DE_LA_GUIA_DE_GEMINI {
+        assert!(texto.contains(frase), "falta «{frase}»");
+    }
+}

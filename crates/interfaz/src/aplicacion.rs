@@ -8,12 +8,12 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime as NaiveDateTime;
 use nucleo::actualizaciones::Version;
 use nucleo::configuracion::{
     ErrorDeConfiguracion, HerramientaDelPerfil, PerfilDeAgente, ProyectoRegistrado,
 };
-use nucleo::cuentas::Incorporacion;
+use nucleo::cuentas::{self, CuentaDescartada, Incorporacion};
 use nucleo::proyecto::estado::EstadoDelProyecto;
 use nucleo::proyecto::informe::InformeDeInicializacion;
 use nucleo::proyecto::papeles::Papel;
@@ -23,7 +23,7 @@ use nucleo::version_de_programa;
 use crate::orden::{self, ClaveDeOrden};
 use crate::perfiles::{self, CarpetaDelAgente, Disponibilidad, EstadoDelAgente};
 use crate::textos;
-use crate::trabajos::{Lanzamiento, ResultadoDeTrabajo, Trabajo};
+use crate::trabajos::{Lanzamiento, ResultadoDeTrabajo, Trabajo, VigilanteAnterior};
 pub use nucleo::orden::nombre_de_carpeta;
 
 /// Respuesta del usuario a un diálogo.
@@ -54,6 +54,21 @@ pub trait AlmacenDeConfiguracion {
     fn guardar_perfiles(&self, perfiles: &[PerfilDeAgente]) -> Result<(), ErrorDeConfiguracion>;
     /// Archivo donde se editan los perfiles, para los mensajes.
     fn ruta_perfiles(&self) -> PathBuf;
+    /// Cuentas que el usuario ha quitado de la lista de agentes; vacío si no hay ninguna.
+    ///
+    /// # Errors
+    ///
+    /// El de la configuración si el archivo no se puede leer o no es válido.
+    fn cuentas_descartadas(&self) -> Result<Vec<CuentaDescartada>, ErrorDeConfiguracion>;
+    /// Guarda las cuentas quitadas de la lista de agentes.
+    ///
+    /// # Errors
+    ///
+    /// El de la configuración si no se puede escribir.
+    fn guardar_cuentas_descartadas(
+        &self,
+        descartadas: &[CuentaDescartada],
+    ) -> Result<(), ErrorDeConfiguracion>;
 }
 
 /// Hora actual y su forma de mostrarla.
@@ -127,6 +142,21 @@ pub enum Dialogo {
         /// Carpeta que se borraría.
         ruta: String,
     },
+    /// Pregunta «Sí» o «No» antes de quitar un agente de la lista.
+    ConfirmarQuitarAgente {
+        /// Identidad del agente, como «Claude 2».
+        nombre: String,
+        /// Si es el único agente de su herramienta, para avisar de que se queda sin ninguno.
+        unico_de_su_herramienta: bool,
+    },
+    /// Pregunta «Sí» o «No» antes de cerrar los vigilantes de una versión anterior que siguen en
+    /// marcha en el proyecto que se acaba de abrir.
+    ConfirmarCerrarVigilantes {
+        /// Nombre del proyecto.
+        proyecto: String,
+        /// Los vigilantes que se cerrarían.
+        vigilantes: Vec<VigilanteAnterior>,
+    },
 }
 
 impl Dialogo {
@@ -136,6 +166,8 @@ impl Dialogo {
         match self {
             Self::Informacion { titulo, .. } => titulo,
             Self::ConfirmarBorrado { .. } => textos::TITULO_BORRADO,
+            Self::ConfirmarQuitarAgente { .. } => textos::TITULO_QUITAR_AGENTE,
+            Self::ConfirmarCerrarVigilantes { .. } => textos::TITULO_VIGILANTES_ANTERIORES,
         }
     }
 
@@ -145,13 +177,26 @@ impl Dialogo {
         match self {
             Self::Informacion { texto, .. } => texto.clone(),
             Self::ConfirmarBorrado { nombre, ruta } => textos::confirmar_borrado(nombre, ruta),
+            Self::ConfirmarQuitarAgente {
+                nombre,
+                unico_de_su_herramienta,
+            } => textos::confirmar_quitar_agente(nombre, *unico_de_su_herramienta),
+            Self::ConfirmarCerrarVigilantes {
+                proyecto,
+                vigilantes,
+            } => textos::confirmar_cerrar_vigilantes(proyecto, vigilantes),
         }
     }
 
     /// Indica si el diálogo pide confirmación («Sí» y «No») en lugar de solo «Aceptar».
     #[must_use]
     pub const fn pide_confirmacion(&self) -> bool {
-        matches!(self, Self::ConfirmarBorrado { .. })
+        matches!(
+            self,
+            Self::ConfirmarBorrado { .. }
+                | Self::ConfirmarQuitarAgente { .. }
+                | Self::ConfirmarCerrarVigilantes { .. }
+        )
     }
 }
 
@@ -183,6 +228,11 @@ pub struct Aplicacion {
     /// es la del usuario, y guardarla sobrescribiría su archivo: no se guarda nada hasta que lo
     /// corrija y vuelva a abrir la aplicación.
     perfiles_ilegibles: bool,
+    /// Cuentas que el usuario ha quitado de la lista: la búsqueda no las vuelve a añadir.
+    descartadas: Vec<CuentaDescartada>,
+    /// Si cuentas-descartadas.json no se pudo leer al arrancar. Como con los perfiles, entonces
+    /// no se guarda, para no borrar lo que el usuario tiene en ese archivo.
+    descartadas_ilegibles: bool,
 }
 
 impl Aplicacion {
@@ -211,6 +261,8 @@ impl Aplicacion {
             equipo: None,
             papel: None,
             perfiles_ilegibles: false,
+            descartadas: Vec::new(),
+            descartadas_ilegibles: false,
         };
         match proyectos {
             Ok(proyectos) => {
@@ -224,6 +276,13 @@ impl Aplicacion {
             Err(error) => {
                 aplicacion.estado = textos::error_de_configuracion(&error);
                 aplicacion.perfiles_ilegibles = true;
+            }
+        }
+        match aplicacion.servicios.cuentas_descartadas() {
+            Ok(descartadas) => aplicacion.descartadas = descartadas,
+            Err(error) => {
+                aplicacion.estado = textos::error_de_configuracion(&error);
+                aplicacion.descartadas_ilegibles = true;
             }
         }
         aplicacion
@@ -360,7 +419,101 @@ impl Aplicacion {
         self.buscando = true;
         self.empezar_trabajo(Trabajo::Detectar {
             perfiles: self.perfiles.clone(),
+            descartadas: self.descartadas.clone(),
         })
+    }
+
+    /// Pide confirmación para quitar de la lista el agente de la posición `indice` (botón
+    /// «Quitar» de su fila en la pestaña Agentes). Nada si hay un trabajo o un diálogo abierto o
+    /// si no hay ningún agente en esa posición.
+    pub fn pedir_quitar_agente(&mut self, indice: usize) {
+        if !self.edicion_activa() {
+            return;
+        }
+        let Some(perfil) = self.perfiles.get(indice) else {
+            return;
+        };
+        let unico_de_su_herramienta = self
+            .perfiles
+            .iter()
+            .filter(|otro| otro.tipo() == perfil.tipo())
+            .count()
+            == 1;
+        self.dialogos.push_back(Dialogo::ConfirmarQuitarAgente {
+            nombre: perfil.nombre(),
+            unico_de_su_herramienta,
+        });
+    }
+
+    /// Quita de la lista el agente `nombre` y descarta su cuenta, para que la búsqueda no lo
+    /// vuelva a añadir; guarda las dos listas. Si no se puede guardar alguna, no cambia nada y lo
+    /// dice.
+    fn quitar_agente(&mut self, nombre: &str) {
+        let Some(indice) = self
+            .perfiles
+            .iter()
+            .position(|perfil| perfil.nombre() == nombre)
+        else {
+            return;
+        };
+        if self.descartadas_ilegibles {
+            self.informar(
+                textos::TITULO_ERROR,
+                textos::DESCARTADAS_ILEGIBLES_SIN_GUARDAR.to_owned(),
+            );
+            return;
+        }
+        let mut perfiles = self.perfiles.clone();
+        let mut descartadas = self.descartadas.clone();
+        let descartada = match self.servicios.carpeta_personal() {
+            Some(personal) => cuentas::quitar_perfil(&mut perfiles, nombre, &personal).flatten(),
+            // Sin carpeta personal la búsqueda no encuentra cuentas: basta con quitar el perfil.
+            None => {
+                perfiles.remove(indice);
+                None
+            }
+        };
+        if let Some(descartada) = descartada {
+            cuentas::descartar(&mut descartadas, descartada);
+        }
+        if let Err(motivo) = self.guardar_perfiles(&perfiles) {
+            self.informar(textos::TITULO_ERROR, motivo);
+            return;
+        }
+        if let Err(error) = self.servicios.guardar_cuentas_descartadas(&descartadas) {
+            self.estado = textos::descartadas_no_guardadas(&error);
+        } else {
+            self.estado = textos::agente_quitado(nombre);
+        }
+        self.descartadas = descartadas;
+        if let Some(disponibilidad) = self.disponibilidad.as_mut() {
+            if indice < disponibilidad.len() {
+                disponibilidad.remove(indice);
+            }
+        }
+        if indice < self.carpetas.len() {
+            self.carpetas.remove(indice);
+        }
+        self.poner_perfiles(perfiles);
+    }
+
+    /// Saca de las descartadas las cuentas que vuelven a tener perfil (alta a mano) y, si ha
+    /// cambiado algo, guarda la lista.
+    fn podar_descartadas(&mut self) {
+        let Some(personal) = self.servicios.carpeta_personal() else {
+            return;
+        };
+        if self.descartadas_ilegibles
+            || !cuentas::podar_descartadas(&mut self.descartadas, &self.perfiles, &personal)
+        {
+            return;
+        }
+        if let Err(error) = self
+            .servicios
+            .guardar_cuentas_descartadas(&self.descartadas)
+        {
+            self.estado = textos::descartadas_no_guardadas(&error);
+        }
     }
 
     /// Da de alta a mano una cuenta de `herramienta`: pide su carpeta, la añade a los perfiles y
@@ -374,6 +527,7 @@ impl Aplicacion {
         self.empezar_trabajo(Trabajo::DarDeAltaCuenta {
             herramienta,
             perfiles: self.perfiles.clone(),
+            descartadas: self.descartadas.clone(),
         })
     }
 
@@ -578,6 +732,17 @@ impl Aplicacion {
             {
                 self.empezar_trabajo(Trabajo::Borrar { nombre, ruta })
             }
+            Dialogo::ConfirmarQuitarAgente { nombre, .. }
+                if respuesta == RespuestaDeDialogo::Aceptar =>
+            {
+                self.quitar_agente(&nombre);
+                None
+            }
+            Dialogo::ConfirmarCerrarVigilantes { vigilantes, .. }
+                if respuesta == RespuestaDeDialogo::Aceptar =>
+            {
+                self.empezar_trabajo(Trabajo::CerrarVigilantes { vigilantes })
+            }
             _ => None,
         }
     }
@@ -596,14 +761,26 @@ impl Aplicacion {
                 informe,
                 tamano_instrucciones,
                 lanzamiento,
-            } => self.recibir_apertura(
-                &nombre,
-                &ruta,
-                &perfil,
-                &informe,
-                tamano_instrucciones,
-                lanzamiento,
-            ),
+                vigilantes_anteriores,
+            } => {
+                self.recibir_apertura(
+                    &nombre,
+                    &ruta,
+                    &perfil,
+                    &informe,
+                    tamano_instrucciones,
+                    lanzamiento,
+                );
+                if !vigilantes_anteriores.is_empty() {
+                    self.dialogos.push_back(Dialogo::ConfirmarCerrarVigilantes {
+                        proyecto: nombre,
+                        vigilantes: vigilantes_anteriores,
+                    });
+                }
+            }
+            ResultadoDeTrabajo::VigilantesCerrados { cerrados, fallidos } => {
+                self.estado = textos::vigilantes_cerrados(cerrados, fallidos);
+            }
             ResultadoDeTrabajo::Borrado {
                 nombre,
                 ruta,
@@ -625,15 +802,22 @@ impl Aplicacion {
                 carpetas,
                 anadidos,
                 normalizados,
-            } => self.recibir_deteccion(
-                perfiles,
-                disponibilidad,
-                carpetas,
-                Incorporacion {
-                    normalizados,
-                    anadidos,
-                },
-            ),
+                carpeta_personal_ilegible,
+            } => {
+                self.recibir_deteccion(
+                    perfiles,
+                    disponibilidad,
+                    carpetas,
+                    Incorporacion {
+                        normalizados,
+                        anadidos,
+                    },
+                );
+                if let Some(fallo) = carpeta_personal_ilegible {
+                    self.estado =
+                        textos::con_aviso(&self.estado, &textos::carpeta_personal_ilegible(&fallo));
+                }
+            }
             ResultadoDeTrabajo::EjecutableElegido {
                 indice,
                 ruta: Some(ruta),
@@ -727,6 +911,7 @@ impl Aplicacion {
         self.poner_perfiles(perfiles);
         self.disponibilidad = Some(disponibilidad);
         self.carpetas = carpetas;
+        self.podar_descartadas();
     }
 
     /// Guarda la lista de agentes, salvo que la del usuario no se pudiera leer al arrancar (ver

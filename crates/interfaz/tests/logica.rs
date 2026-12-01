@@ -3,15 +3,30 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use chrono::{FixedOffset, TimeZone};
 use gestor_agentes::perfiles::Disponibilidad;
 use gestor_agentes::{fecha, icono, orden, perfiles, rutas, tema, textos};
+use jiff::civil::DateTime;
+use jiff::tz::{Offset, TimeZone};
+use jiff::ZonedDateTime;
 use lanzador::{Herramienta, Sistema};
 use nucleo::agentes::TipoAgente;
 use nucleo::configuracion::{HerramientaDelPerfil, PerfilDeAgente};
 
-fn zona(horas: i32) -> FixedOffset {
-    FixedOffset::east_opt(horas * 3600).unwrap_or_else(|| unreachable!())
+fn zona(horas: i8) -> TimeZone {
+    TimeZone::fixed(Offset::from_hours(horas).unwrap_or_else(|_| unreachable!()))
+}
+
+/// Fecha y hora en la zona de `horas`, con `nanosegundos` de fracción.
+#[allow(clippy::too_many_arguments)]
+fn en_zona(
+    horas: i8,
+    (anio, mes, dia): (i16, i8, i8),
+    (hora, minuto, segundo): (i8, i8, i8),
+    nanosegundos: i32,
+) -> ZonedDateTime {
+    DateTime::new(anio, mes, dia, hora, minuto, segundo, nanosegundos)
+        .and_then(|civil| civil.to_zoned_datetime(zona(horas)))
+        .unwrap_or_else(|_| unreachable!())
 }
 
 // Fechas
@@ -50,29 +65,19 @@ fn fecha_invalida_o_vacia_no_muestra_nada() {
 
 #[test]
 fn fecha_se_escribe_con_siete_decimales_y_desfase() {
-    let momento = zona(1)
-        .with_ymd_and_hms(2026, 11, 10, 18, 20, 5)
-        .single()
-        .unwrap_or_else(|| unreachable!())
-        + chrono::Duration::nanoseconds(123_456_789);
+    let momento = en_zona(1, (2026, 11, 10), (18, 20, 5), 123_456_789);
     assert_eq!(fecha::iso(&momento), "2026-11-10T18:20:05.1234567+01:00");
 }
 
 #[test]
 fn fecha_sin_fraccion_lleva_siete_ceros_y_desfase_negativo() {
-    let momento = zona(-5)
-        .with_ymd_and_hms(2026, 1, 2, 3, 4, 5)
-        .single()
-        .unwrap_or_else(|| unreachable!());
+    let momento = en_zona(-5, (2026, 1, 2), (3, 4, 5), 0);
     assert_eq!(fecha::iso(&momento), "2026-01-02T03:04:05.0000000-05:00");
 }
 
 #[test]
 fn fecha_escrita_se_vuelve_a_leer_igual() {
-    let momento = zona(2)
-        .with_ymd_and_hms(2026, 7, 8, 9, 10, 11)
-        .single()
-        .unwrap_or_else(|| unreachable!());
+    let momento = en_zona(2, (2026, 7, 8), (9, 10, 11), 0);
     assert_eq!(
         fecha::mostrar(&fecha::iso(&momento), &zona(2)),
         "08/07/2026 09:10"
@@ -654,4 +659,21 @@ fn el_aviso_de_programator_antiguo_sale_entero_y_sin_espacios_de_mas() {
         "la ruta de Programator apunta a una versión antigua; hay la 0.3.0: descárgala y cambia la ruta en la pestaña Agentes"
     );
     assert!(!texto.contains("  "), "{texto:?}");
+}
+
+/// La petición lleva la protección de las tareas de fondo del perfil: puesta si no dice nada y
+/// quitada si el perfil la quita.
+#[test]
+fn peticion_lleva_la_proteccion_de_las_tareas_de_fondo_del_perfil() {
+    let casa = Path::new("/home/u");
+    let por_defecto = perfil(HerramientaDelPerfil::Claude, 1);
+    assert!(
+        perfiles::peticion(&por_defecto, "Uno", Path::new("/p/uno"), Some(casa))
+            .proteger_tareas_de_fondo
+    );
+    let quitada = perfil(HerramientaDelPerfil::Claude, 2).con_tareas_de_fondo_protegidas(false);
+    assert!(
+        !perfiles::peticion(&quitada, "Uno", Path::new("/p/uno"), Some(casa))
+            .proteger_tareas_de_fondo
+    );
 }

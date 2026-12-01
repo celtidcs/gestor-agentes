@@ -36,6 +36,10 @@ pub const ARCHIVO_PERFILES: &str = "perfiles-agentes.json";
 /// Versión del esquema de los perfiles ya aplicada.
 pub const ARCHIVO_VERSION_PERFILES: &str = "perfiles-agentes.version";
 
+/// Cuentas que el usuario ha quitado de la lista de agentes (3.10.0). No es de la 2.x, así que no
+/// está en [`ARCHIVOS_DE_CONFIGURACION`].
+pub const ARCHIVO_CUENTAS_DESCARTADAS: &str = "cuentas-descartadas.json";
+
 /// Plantilla de CLAUDE.md que guardaba la versión 1, si existe.
 pub const ARCHIVO_INSTRUCCIONES_ANTIGUAS: &str = "claude-instructions.txt";
 

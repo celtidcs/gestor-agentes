@@ -56,8 +56,8 @@ fn identidad_determina_nombre_y_archivos_propios() {
             TipoAgente::Claude,
             1,
             "Claude 1",
-            ".gestor/canal/claude.md",
-            ".gestor/claude",
+            ".gestor/canal/claude1.md",
+            ".gestor/claude1",
             "CLAUDE.md",
         ),
         (
@@ -80,8 +80,8 @@ fn identidad_determina_nombre_y_archivos_propios() {
             TipoAgente::Gemini,
             1,
             "Gemini 1",
-            ".gestor/canal/gemini.md",
-            ".gestor/gemini",
+            ".gestor/canal/gemini1.md",
+            ".gestor/gemini1",
             "AGENTS.md",
         ),
     ];
@@ -129,7 +129,7 @@ fn primera_instancia_es_la_uno() {
 // Plantillas.
 
 /// Textos que se insertan dentro de otro y no son un documento propio: el aviso de archivados
-/// es la frase que presenta una lista dentro del bloque pendiente.
+/// es la frase que presenta la lista de lo archivado en las instrucciones anteriores del proyecto.
 const FRAGMENTOS_SIN_TITULO: [&str; 1] = ["aviso de archivados"];
 
 #[test]
@@ -207,24 +207,25 @@ fn el_nucleo_remite_a_cada_documento_de_consulta_y_al_archivo_propio() {
     assert!(nucleo.contains(".gestor/instrucciones-del-proyecto.md"));
 }
 
+/// No hay bloque que consolidar; el texto anterior del proyecto obliga como el resto.
 #[test]
-fn el_inicio_de_sesion_obliga_a_consolidar_el_bloque_pendiente() {
+fn el_texto_anterior_obliga_y_no_hay_que_consolidarlo() {
     let nucleo = plantillas::nucleo_comun();
 
-    assert!(nucleo.contains(
-        "Si .gestor/instrucciones-del-proyecto.md contiene un bloque pendiente de consolidar"
-    ));
-    assert!(nucleo.contains("se consolida el bloque pendiente si lo hay"));
-    assert!(plantillas::encabezado_pendiente()
-        .contains("El primer agente que arranque consolida este bloque"));
-    assert!(plantillas::encabezado_pendiente().contains("{{FECHA}}"));
+    assert!(!nucleo.contains("bloque pendiente"));
+    assert!(!plantillas::cabecera().contains("GESTOR:LEGADO"));
+    let encabezado = plantillas::encabezado_pendiente();
+    assert!(encabezado.contains("Obliga igual que el resto de este archivo."));
+    assert!(!encabezado.contains("consolid"));
+    assert!(encabezado.contains("{{FECHA}}"));
+    assert!(plantillas::aviso_archivados().contains("No son instrucciones vigentes"));
 }
 
 #[test]
-fn el_nucleo_advierte_que_claude_ve_dos_veces_las_normas_de_la_carpeta() {
+fn el_nucleo_dice_que_a_claude_se_le_excluye_el_original_y_que_manda_la_original() {
     let nucleo = plantillas::nucleo_comun();
 
-    assert!(nucleo.contains("Claude las ve dos veces"));
+    assert!(nucleo.contains("se le excluye el original (`claudeMdExcludes`)"));
     assert!(nucleo.contains("manda la original"));
 }
 

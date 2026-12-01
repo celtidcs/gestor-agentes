@@ -1,4 +1,4 @@
-//! Barreras de A3 (3.7.0): una instalación nueva no trae las cuentas de nadie. Parte de una cuenta
+//! Una instalación nueva no trae las cuentas de nadie. Parte de una cuenta
 //! por herramienta, la detección añade las instaladas y el alta a mano cubre las que viven fuera
 //! de la carpeta personal. Una lista ya guardada no cambia.
 
@@ -23,7 +23,7 @@ fn nombres(perfiles: &[PerfilDeAgente]) -> Vec<String> {
 /// Cuántos perfiles nuevos añade una búsqueda sin variables de cuenta.
 fn incorporar(perfiles: &mut Vec<PerfilDeAgente>, personal: &Path) -> usize {
     let manuales = cuentas::manuales_de(perfiles, personal);
-    let encontradas = cuentas_de_agentes::cuentas_del_equipo(personal, |_| None, &manuales);
+    let encontradas = cuentas_de_agentes::cuentas_del_equipo(personal, |_| None, &manuales).cuentas;
     cuentas::incorporar_cuentas(perfiles, &encontradas, personal).anadidos
 }
 

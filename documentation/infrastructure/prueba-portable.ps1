@@ -14,6 +14,7 @@
 #   6. Los textos no hablan de la 2.x (GestorClaude.exe, .NET, guiones retirados).
 #   7. Recompilar conserva datos\ byte a byte y regenera todo lo demas.
 #   8. Sin cargo, o sin acompanamientos, el guion falla con un mensaje claro.
+#   9. Los ejecutables no llevan rutas de este equipo (carpeta del proyecto y de cargo).
 #
 # Uso: .\prueba-portable.ps1                    compila un paquete de prueba
 #      .\prueba-portable.ps1 -Paquete <carpeta>  comprueba ese paquete sin
@@ -205,6 +206,21 @@ function Test-BarrerasDelPaquete {
         $detallePe = "no se puede leer la cabecera PE: $($_.Exception.Message)"
     }
     Confirm-Resultado "el exe es PE32+ con subsistema de ventana" $peCorrecto $detallePe
+
+    # Rutas del equipo: build-portable las cambia por nombres genericos al compilar.
+    # Latin-1 pasa cada byte a un caracter, asi que una ruta ASCII se encuentra tal cual.
+    $carpetaCargo = $env:CARGO_HOME
+    if ([string]::IsNullOrWhiteSpace($carpetaCargo)) { $carpetaCargo = Join-Path $env:USERPROFILE ".cargo" }
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $conRutas = foreach ($nombre in @("gestor-agentes.exe", "gestor-vigilante.exe")) {
+        $exe = Join-Path $Ruta $nombre
+        if (-not (Test-Path $exe)) { continue }
+        $bytes = $latin1.GetString([System.IO.File]::ReadAllBytes($exe))
+        foreach ($rutaDelEquipo in @($RAIZ, $carpetaCargo)) {
+            if ($bytes.IndexOf($rutaDelEquipo, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { "${nombre}: $rutaDelEquipo" }
+        }
+    }
+    Confirm-Resultado "los ejecutables no llevan rutas de este equipo" ($null -eq $conRutas) ($conRutas -join "; ")
 
     # La referencia puede citar la 2.x en su historia; el manual no.
     $textos = Get-ChildItem $Ruta -Recurse -File -Include *.txt, *.md |

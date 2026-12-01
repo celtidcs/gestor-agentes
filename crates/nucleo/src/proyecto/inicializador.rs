@@ -56,13 +56,12 @@ use crate::aprendizaje;
 use crate::git::{self, ServicioGit};
 use crate::instrucciones::formato::FormatoDeTexto;
 use crate::instrucciones::huella;
-use crate::instrucciones::marcas;
 use crate::instrucciones::migracion::{self, Archivado, ArchivoAnterior, TextoPropio};
 use crate::instrucciones::sustitucion::{self, Sustitucion};
 use crate::plantillas;
 use crate::textos;
 
-/// Marcador de la fecha en el encabezado del bloque pendiente de consolidar.
+/// Marcador de la fecha en el encabezado de las instrucciones anteriores del proyecto.
 const MARCADOR_FECHA: &str = "{{FECHA}}";
 
 pub use canal::contrato::es_bandeja;
@@ -210,16 +209,13 @@ impl<'a> InicializadorDeProyecto<'a> {
         } else if !archivados.is_empty() {
             informe.anotar_aviso(aviso_de_archivados_sin_propio(&archivados));
         }
-        let archivo = if archivados.is_empty() {
-            ArchivoDelSistemaAnterior::SinNovedades
-        } else {
-            ArchivoDelSistemaAnterior::RecienArchivado
-        };
+        let antiguas = self.configuracion.leer_instrucciones_antiguas();
         paso(
             informe,
-            sistema_anterior::CARPETA_ARCHIVO_SISTEMA_ANTERIOR,
-            |informe| seguir_el_legado(raiz, registro, archivo, informe),
+            catalogo::RUTA_INSTRUCCIONES_DEL_PROYECTO,
+            |informe| resolver_el_legado(raiz, antiguas.as_deref(), momento, informe),
         );
+        registro.olvidar(CLAVE_LEGADO_PENDIENTE);
     }
 
     /// Junta las reglas candidatas a aprendizaje común en la carpeta de datos, si la hay.
@@ -272,6 +268,17 @@ impl<'a> InicializadorDeProyecto<'a> {
                 informe,
             )
         });
+        paso(informe, permisos::ARCHIVO_DE_CLAUDE, |informe| {
+            mantener_gancho(raiz, informe)
+        });
+        if let Some(entorno) = &entorno {
+            let patrones = permisos::patrones_de_exclusion(&entorno.ruta);
+            if !patrones.is_empty() {
+                paso(informe, permisos::ARCHIVO_DE_CLAUDE, |informe| {
+                    mantener_exclusiones(raiz, &patrones, informe)
+                });
+            }
+        }
     }
 
     /// Avisos de lo que conviene revisar: código que cita las reglas, bandejas, diarios y estado
@@ -416,63 +423,39 @@ fn recoger_candidatas(
     Ok(())
 }
 
-/// Clave del registro de huellas que dice que la aplicación dejó un bloque de legado pendiente de
-/// consolidar, con archivos llevados a .gestor/archivo/.
+/// Clave que las versiones anteriores dejaban en el registro de huellas mientras había un bloque
+/// pendiente de consolidar. Ya no se usa: se olvida en cada preparación.
 const CLAVE_LEGADO_PENDIENTE: &str = ".gestor/archivo/ (legado pendiente)";
 
-/// Carpetas del archivo que deja la aplicación y que se borran al consolidar el legado (apartado 0
-/// de consulta/metodo.md).
-const CARPETAS_DEL_LEGADO: [&str; 2] = [
-    sistema_anterior::CARPETA_ARCHIVO_SISTEMA_ANTERIOR,
-    sistema_anterior::CARPETA_ARCHIVO_GEMINI,
-];
-
-/// Si la preparación en curso acaba de archivar algo del sistema de trabajo anterior.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ArchivoDelSistemaAnterior {
-    /// No ha archivado nada.
-    SinNovedades,
-    /// Acaba de archivar algo: no se borra nada en la misma preparación.
-    RecienArchivado,
-}
-
-/// Lleva la cuenta del bloque de legado. Mientras el archivo propio tenga el bloque, lo anota en el
-/// registro. Cuando un agente lo ha consolidado (el bloque ya no está) y la aplicación lo había
-/// anotado, borra las carpetas del archivo que dejó ella, como pide el método, porque el permiso
-/// de Claude Code no deja borrarlas al agente. Nunca borra nada que no haya dejado anotado, ni en
-/// la misma preparación que archiva algo.
-fn seguir_el_legado(
+/// Resuelve el bloque pendiente de consolidar que dejó una versión anterior en el archivo propio
+/// ([`migracion::resolver_bloque_pendiente`]). Las carpetas del archivo no se borran: ningún
+/// agente las revisa ya, así que se conservan como archivo.
+fn resolver_el_legado(
     raiz: &Path,
-    registro: &mut RegistroDeHuellas,
-    archivo: ArchivoDelSistemaAnterior,
+    antiguas: Option<&str>,
+    momento: Momento,
     informe: &mut InformeDeInicializacion,
 ) -> io::Result<()> {
     let ruta = archivos::ruta(raiz, catalogo::RUTA_INSTRUCCIONES_DEL_PROYECTO);
-    let Some((propio, _)) = archivos::leer(&ruta)? else {
+    let Some((propio, formato)) = archivos::leer(&ruta)? else {
         return Ok(());
     };
-    let con_bloque = propio
-        .lines()
-        .any(|linea| marcas::es_inicio(linea, marcas::LEGADO));
-    if con_bloque {
-        registro.registrar_archivo(CLAVE_LEGADO_PENDIENTE, "pendiente");
+    let encabezado =
+        plantillas::encabezado_pendiente().replace(MARCADOR_FECHA, &momento.fecha_iso());
+    let Some(nuevo) = migracion::resolver_bloque_pendiente(
+        &propio,
+        &catalogo::textos_de_la_aplicacion(antiguas),
+        &encabezado,
+        &plantillas::aviso_archivados(),
+    ) else {
         return Ok(());
-    }
-    if archivo == ArchivoDelSistemaAnterior::RecienArchivado
-        || registro
-            .huella_del_archivo(CLAVE_LEGADO_PENDIENTE)
-            .is_none()
-    {
-        return Ok(());
-    }
-    for carpeta in CARPETAS_DEL_LEGADO {
-        let ruta = archivos::ruta(raiz, carpeta);
-        if ruta.is_dir() {
-            fs::remove_dir_all(&ruta)?;
-            informe.anotar_cambio(carpeta, TipoDeCambio::Borrado, None);
-        }
-    }
-    registro.olvidar(CLAVE_LEGADO_PENDIENTE);
+    };
+    archivos::escribir(&ruta, &nuevo, formato)?;
+    informe.anotar_cambio(
+        catalogo::RUTA_INSTRUCCIONES_DEL_PROYECTO,
+        TipoDeCambio::Actualizado,
+        Some(String::from(textos::DETALLE_LEGADO_RESUELTO)),
+    );
     Ok(())
 }
 
@@ -580,17 +563,19 @@ fn avisar_bandejas_grandes(
     Ok(())
 }
 
-/// Añade al archivo de permisos de una herramienta las reglas del arranque que le falten
-/// ([`permisos::fusionar`]). Un archivo que no se entiende no se toca: se avisa.
-fn mantener_permisos(
+/// Aplica a un archivo JSON de ajustes del proyecto, `ruta_relativa`, la fusión que da `fusionar`
+/// con su texto actual, y lo anota en el informe con `detalle`. Un archivo que no se entiende no
+/// se toca: se avisa.
+fn mantener_ajustes(
     raiz: &Path,
     ruta_relativa: &str,
-    reglas: &[&str],
+    detalle: &str,
     informe: &mut InformeDeInicializacion,
+    fusionar: impl FnOnce(Option<&str>) -> Fusion,
 ) -> io::Result<()> {
     let ruta = archivos::ruta(raiz, ruta_relativa);
     let leido = archivos::leer(&ruta)?;
-    match permisos::fusionar(leido.as_ref().map(|(texto, _)| texto.as_str()), reglas) {
+    match fusionar(leido.as_ref().map(|(texto, _)| texto.as_str())) {
         Fusion::SinCambios => {}
         Fusion::Ilegible(motivo) => {
             informe.anotar_aviso(textos::permisos_ilegibles(ruta_relativa, &motivo));
@@ -603,14 +588,57 @@ fn mantener_permisos(
             } else {
                 TipoDeCambio::Creado
             };
-            informe.anotar_cambio(
-                ruta_relativa,
-                tipo,
-                Some(String::from(textos::DETALLE_PERMISOS)),
-            );
+            informe.anotar_cambio(ruta_relativa, tipo, Some(String::from(detalle)));
         }
     }
     Ok(())
+}
+
+/// Añade al archivo de permisos de una herramienta las reglas del arranque que le falten
+/// ([`permisos::fusionar`]).
+fn mantener_permisos(
+    raiz: &Path,
+    ruta_relativa: &str,
+    reglas: &[&str],
+    informe: &mut InformeDeInicializacion,
+) -> io::Result<()> {
+    mantener_ajustes(
+        raiz,
+        ruta_relativa,
+        textos::DETALLE_PERMISOS,
+        informe,
+        |actual| permisos::fusionar(actual, reglas),
+    )
+}
+
+/// Añade a settings.local.json de Claude Code el gancho Stop del vigilante
+/// ([`permisos::fusionar_gancho`]), con la ruta del ejecutable del sistema en que se prepara.
+fn mantener_gancho(raiz: &Path, informe: &mut InformeDeInicializacion) -> io::Result<()> {
+    let comando = permisos::comando_del_gancho(cfg!(windows));
+    mantener_ajustes(
+        raiz,
+        permisos::ARCHIVO_DE_CLAUDE,
+        textos::DETALLE_GANCHO,
+        informe,
+        |actual| permisos::fusionar_gancho(actual, &comando),
+    )
+}
+
+/// Añade a settings.local.json de Claude Code la exclusión del CLAUDE.md de la carpeta superior
+/// ([`permisos::fusionar_exclusiones`]): sus normas ya van copiadas en AGENTS.md, y sin ella
+/// Claude Code las leería dos veces.
+fn mantener_exclusiones(
+    raiz: &Path,
+    patrones: &[String],
+    informe: &mut InformeDeInicializacion,
+) -> io::Result<()> {
+    mantener_ajustes(
+        raiz,
+        permisos::ARCHIVO_DE_CLAUDE,
+        textos::DETALLE_EXCLUSIONES,
+        informe,
+        |actual| permisos::fusionar_exclusiones(actual, patrones),
+    )
 }
 
 /// Nombre del diario de cada agente dentro de su carpeta de .gestor/.

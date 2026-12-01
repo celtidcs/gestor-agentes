@@ -1,5 +1,6 @@
 //! Las seis pruebas mínimas que la norma de integración de deteccion-agentes (N10) exige a todo
-//! programa que la usa, sobre el módulo cuentas_de_agentes y la traducción de Gestor. Trabajan en
+//! programa que la usa, sobre el módulo cuentas_de_agentes y la traducción de Gestor, más la de
+//! la carpeta personal ilegible (N5.3). Trabajan en
 //! carpetas temporales propias, con una función de variables propia, sin leer la carpeta personal
 //! ni el entorno reales.
 
@@ -28,7 +29,7 @@ fn la_cuenta_por_defecto_se_encuentra_y_quita_la_variable() {
     let personal = CarpetaTemporal::new();
     personal.escribir(".claude/settings.json", "{}");
 
-    let encontradas = cuentas_del_equipo(personal.ruta(), sin_variables, &[]);
+    let encontradas = cuentas_del_equipo(personal.ruta(), sin_variables, &[]).cuentas;
 
     assert_eq!(encontradas.len(), 1, "{encontradas:?}");
     assert_eq!(encontradas[0].origen, OrigenDeLaCuenta::PorDefecto);
@@ -49,7 +50,7 @@ fn una_segunda_cuenta_se_encuentra_y_pone_la_variable() {
     personal.escribir(".codex-trabajo/config.toml", "");
     let segunda = personal.ruta().join(".codex-trabajo");
 
-    let encontradas = cuentas_del_equipo(personal.ruta(), sin_variables, &[]);
+    let encontradas = cuentas_del_equipo(personal.ruta(), sin_variables, &[]).cuentas;
     let cuenta = encontradas
         .iter()
         .find(|cuenta| cuenta.carpeta == segunda)
@@ -74,7 +75,9 @@ fn una_carpeta_sin_archivos_de_cuenta_no_cuenta() {
     let personal = CarpetaTemporal::new();
     personal.crear_carpeta(".claude-vacia");
 
-    assert!(cuentas_del_equipo(personal.ruta(), sin_variables, &[]).is_empty());
+    assert!(cuentas_del_equipo(personal.ruta(), sin_variables, &[])
+        .cuentas
+        .is_empty());
 }
 
 /// N10.4: la carpeta de la variable de entorno cuenta aunque esté fuera de la carpeta personal.
@@ -85,7 +88,7 @@ fn la_carpeta_de_la_variable_cuenta_aunque_este_fuera() {
     let leer =
         |nombre: &str| (nombre == "CLAUDE_CONFIG_DIR").then(|| fuera.ruta().as_os_str().to_owned());
 
-    let encontradas = cuentas_del_equipo(personal.ruta(), leer, &[]);
+    let encontradas = cuentas_del_equipo(personal.ruta(), leer, &[]).cuentas;
 
     assert!(
         encontradas
@@ -111,7 +114,7 @@ fn las_cuentas_manuales_se_anaden_y_las_de_agy_no() {
         },
     ];
 
-    let encontradas = cuentas_del_equipo(personal.ruta(), sin_variables, &manuales);
+    let encontradas = cuentas_del_equipo(personal.ruta(), sin_variables, &manuales).cuentas;
 
     assert_eq!(encontradas.len(), 1, "{encontradas:?}");
     assert_eq!(encontradas[0].origen, OrigenDeLaCuenta::Manual);
@@ -135,4 +138,38 @@ fn la_carpeta_personal_sale_de_la_variable_del_sistema() {
     assert_eq!(carpeta_personal(leer), Some(PathBuf::from("/casa/persona")));
     assert_eq!(carpeta_personal(|_| Some(OsString::new())), None);
     assert_eq!(carpeta_personal(sin_variables), None);
+}
+
+/// N5.3: una carpeta personal que existe pero no se puede leer (aquí, un archivo en su lugar) se
+/// devuelve como fallo, con su carpeta y el texto del error, y las demás vías siguen aportando sus
+/// cuentas. Una carpeta personal que no existe no es un fallo.
+#[test]
+fn una_carpeta_personal_ilegible_se_devuelve_con_las_demas_cuentas() {
+    let raiz = CarpetaTemporal::new();
+    raiz.escribir("personal", "no soy una carpeta");
+    let personal = raiz.archivo("personal");
+    let fuera = CarpetaTemporal::new();
+    let leer =
+        |nombre: &str| (nombre == "CLAUDE_CONFIG_DIR").then(|| fuera.ruta().as_os_str().to_owned());
+
+    let encontradas = cuentas_del_equipo(&personal, leer, &[]);
+
+    let fallo = encontradas
+        .carpeta_personal_ilegible
+        .expect("el archivo en lugar de la carpeta personal es un fallo");
+    assert_eq!(fallo.carpeta, personal);
+    assert!(!fallo.error.is_empty());
+    assert!(
+        encontradas
+            .cuentas
+            .iter()
+            .any(|c| c.carpeta == fuera.ruta() && c.origen == OrigenDeLaCuenta::Variable),
+        "{:?}",
+        encontradas.cuentas
+    );
+    let inexistente = raiz.archivo("no-existe");
+    assert_eq!(
+        cuentas_del_equipo(&inexistente, sin_variables, &[]).carpeta_personal_ilegible,
+        None
+    );
 }

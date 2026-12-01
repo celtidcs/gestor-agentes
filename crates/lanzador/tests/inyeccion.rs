@@ -374,6 +374,8 @@ fn powershell_cada_argumento_hostil_del_perfil_queda_en_su_literal_intacto() {
                         "sandbox_workspace_write.network_access=true",
                         "-c",
                         "features.prefer_mxc=true",
+                        "-c",
+                        "allow_login_shell=false",
                     ]
                     .map(String::from),
                 );

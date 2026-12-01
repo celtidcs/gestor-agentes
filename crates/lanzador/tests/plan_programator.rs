@@ -26,7 +26,7 @@ fn par(n: &str, v: &str) -> (String, String) {
 /// emulador de terminal: su prueba está en tests/plan_terminal.rs.
 #[test]
 fn programator_recibe_ruta_del_proyecto_y_trabaja_en_la_carpeta_de_su_ejecutable() {
-    let carpeta = PathBuf::from("App_Portables").join("Programator");
+    let carpeta = PathBuf::from("programas").join("Programator");
     let ejecutable = carpeta.join("programator.exe");
     let mut p = peticion(Herramienta::Programator);
     p.identidad = "Programator 1".to_owned();

@@ -306,6 +306,7 @@ fn resultado_con(archivo: &str, encargo: bool, mutacion: bool) -> vigilante::pas
             archivo: archivo.to_owned(),
             encargo,
             mutacion,
+            equipo: false,
         }],
         visto: vigilante::pasada::Visto::default(),
     }
@@ -402,6 +403,100 @@ fn una_entrega_sin_respuesta_dice_cuantos_segundos_espero() {
         .unwrap();
     let motivo = entrega::esperar_salida(hijo, Duration::from_secs(1)).unwrap_err();
     assert_eq!(motivo, "sin respuesta en 1 s");
+}
+
+/// Tubería que no se cierra mientras la prueba conserve el otro extremo del canal: hace de
+/// descendiente que heredó la salida y sigue vivo.
+struct TuberiaRetenida(std::sync::mpsc::Receiver<()>);
+
+impl std::io::Read for TuberiaRetenida {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        // Bloquea hasta que la prueba suelte el canal; entonces la tubería se da por cerrada.
+        let _ = self.0.recv();
+        Ok(0)
+    }
+}
+
+#[test]
+fn una_salida_retenida_por_un_descendiente_no_para_la_recogida_mas_alla_del_plazo() {
+    use std::time::{Duration, Instant};
+
+    let (_retencion, recepcion) = std::sync::mpsc::channel::<()>();
+    let retenida = entrega::leer_en_hilo(TuberiaRetenida(recepcion));
+    let normal = entrega::leer_en_hilo(std::io::Cursor::new(b"hola".to_vec()));
+    let inicio = Instant::now();
+    let motivo =
+        entrega::recoger_con_plazo([Some(normal), Some(retenida)], Duration::from_millis(200))
+            .unwrap_err();
+    assert_eq!(
+        motivo,
+        "salida sin cerrar en 200 ms: un descendiente la retiene"
+    );
+    assert!(
+        inicio.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        inicio.elapsed()
+    );
+}
+
+#[test]
+fn la_recogida_junta_en_orden_la_salida_y_el_error_y_un_lector_ausente_cuenta_vacio() {
+    use std::time::Duration;
+
+    let salida = entrega::leer_en_hilo(std::io::Cursor::new(b"uno".to_vec()));
+    let error = entrega::leer_en_hilo(std::io::Cursor::new(b"dos".to_vec()));
+    let plazo = Duration::from_secs(5);
+    assert_eq!(
+        entrega::recoger_con_plazo([Some(salida), Some(error)], plazo).unwrap(),
+        "uno\ndos"
+    );
+    let solo_error = entrega::leer_en_hilo(std::io::Cursor::new(b"dos".to_vec()));
+    assert_eq!(
+        entrega::recoger_con_plazo([None, Some(solo_error)], plazo).unwrap(),
+        "\ndos"
+    );
+}
+
+/// Orden que deja un descendiente con su salida heredada, vivo `segundos`, y termina enseguida.
+fn orden_con_descendiente_que_retiene_la_salida(segundos: u32) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        // start /b lanza el descendiente en la misma consola y con los manejadores heredados.
+        let mut orden = std::process::Command::new("cmd");
+        orden.args([
+            "/c",
+            &format!("start /b powershell -NoProfile -Command Start-Sleep -Seconds {segundos} & echo hola"),
+        ]);
+        orden
+    }
+    #[cfg(not(windows))]
+    {
+        let mut orden = std::process::Command::new("sh");
+        orden.args(["-c", &format!("sleep {segundos} & echo hola")]);
+        orden
+    }
+}
+
+#[test]
+fn una_entrega_cuyo_descendiente_retiene_la_salida_no_espera_a_que_termine() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    const VIDA_DEL_DESCENDIENTE: u32 = 20;
+    let hijo = orden_con_descendiente_que_retiene_la_salida(VIDA_DEL_DESCENDIENTE)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let inicio = Instant::now();
+    let motivo = entrega::esperar_salida(hijo, Duration::from_secs(15)).unwrap_err();
+    assert!(motivo.contains("un descendiente la retiene"), "{motivo}");
+    assert!(
+        inicio.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        inicio.elapsed()
+    );
 }
 
 /// Entregador que anota cada mensaje y responde siempre lo mismo.

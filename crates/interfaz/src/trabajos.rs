@@ -12,11 +12,12 @@ use lanzador::{ErrorDeLanzamiento, Herramienta, PeticionDeLanzamiento};
 use nucleo::actualizaciones::Version;
 use nucleo::agentes::IdentidadAgente;
 use nucleo::configuracion::{HerramientaDelPerfil, PerfilDeAgente};
-use nucleo::cuentas::{self, AltaRechazada, Cuenta};
-use nucleo::cuentas_de_agentes::CuentaManual;
+use nucleo::cuentas::{self, AltaRechazada, CuentaDescartada};
+use nucleo::cuentas_de_agentes::{CarpetaPersonalIlegible, CuentaManual, CuentasDelEquipo};
 use nucleo::migracion_de_claude::{ErrorDeMigracion, MigracionHecha};
 use nucleo::proyecto::informe::{InformeDeInicializacion, TipoDeCambio};
 use nucleo::proyecto::papeles::Papel;
+use nucleo::proyecto::vigilantes_anteriores::{Anterioridad, ProcesoEnMarcha};
 
 use crate::perfiles::{self, CarpetaDelAgente, Disponibilidad};
 use crate::textos;
@@ -41,6 +42,11 @@ pub enum Trabajo {
         /// elegido: el agente lo pregunta al arrancar.
         papel: Option<Papel>,
     },
+    /// Cerrar los vigilantes de una versión anterior que el usuario ha aceptado cerrar.
+    CerrarVigilantes {
+        /// Los vigilantes que se cierran.
+        vigilantes: Vec<VigilanteAnterior>,
+    },
     /// Borrar la carpeta del proyecto con todo su contenido.
     Borrar {
         /// Nombre visible del proyecto.
@@ -52,6 +58,8 @@ pub enum Trabajo {
     Detectar {
         /// Perfiles guardados.
         perfiles: Vec<PerfilDeAgente>,
+        /// Cuentas que el usuario ha quitado de la lista y no se vuelven a añadir.
+        descartadas: Vec<CuentaDescartada>,
     },
     /// Abrir el selector de archivos para la ruta del ejecutable de un perfil.
     ElegirEjecutable {
@@ -64,6 +72,9 @@ pub enum Trabajo {
         herramienta: HerramientaDelPerfil,
         /// Perfiles guardados.
         perfiles: Vec<PerfilDeAgente>,
+        /// Cuentas que el usuario ha quitado de la lista. Darlas de alta a mano vale: la carpeta
+        /// no cuenta como ya usada por una cuenta encontrada.
+        descartadas: Vec<CuentaDescartada>,
     },
 }
 
@@ -97,6 +108,16 @@ pub enum ResultadoDeTrabajo {
         tamano_instrucciones: Option<u64>,
         /// Cómo terminó el lanzamiento.
         lanzamiento: Lanzamiento,
+        /// Vigilantes de una versión anterior que siguen en marcha en el proyecto (ver
+        /// [`nucleo::proyecto::vigilantes_anteriores`]).
+        vigilantes_anteriores: Vec<VigilanteAnterior>,
+    },
+    /// Vigilantes de una versión anterior cerrados.
+    VigilantesCerrados {
+        /// Cuántos se han cerrado.
+        cerrados: usize,
+        /// Cuántos no se han podido cerrar, porque ya no estaban o el sistema no dejó.
+        fallidos: usize,
     },
     /// Intento de borrar la carpeta del proyecto.
     Borrado {
@@ -120,6 +141,9 @@ pub enum ResultadoDeTrabajo {
         /// Cuántos perfiles han dejado de fijar la carpeta por defecto de su herramienta; también
         /// hay que guardarlos, pero no son cuentas nuevas.
         normalizados: usize,
+        /// La carpeta personal existe pero no se pudo leer, así que no se buscaron en ella las
+        /// cuentas por su nombre; nada si se leyó bien o no se buscó.
+        carpeta_personal_ilegible: Option<CarpetaPersonalIlegible>,
     },
     /// La cuenta no se ha dado de alta: nada si el usuario canceló, o el motivo del rechazo.
     CuentaNoAnadida(Option<AltaRechazada>),
@@ -201,9 +225,13 @@ pub trait DiscoDelMotor {
     fn tamano(&self, ruta: &Path) -> Option<u64>;
     /// Cuentas de los agentes en el equipo, encontradas por la biblioteca deteccion-agentes en
     /// `carpeta_personal` y en las variables del proceso, más las `manuales` de los perfiles (ver
-    /// [`nucleo::cuentas_de_agentes::cuentas_del_equipo`]).
-    fn cuentas_del_equipo(&self, carpeta_personal: &Path, manuales: &[CuentaManual])
-        -> Vec<Cuenta>;
+    /// [`nucleo::cuentas_de_agentes::cuentas_del_equipo`]), con el fallo de la carpeta personal si
+    /// existe pero no se pudo leer. La implementación real registra ese fallo.
+    fn cuentas_del_equipo(
+        &self,
+        carpeta_personal: &Path,
+        manuales: &[CuentaManual],
+    ) -> CuentasDelEquipo;
     /// Hace, si toca, la migración única del estado de Claude 1 (ver
     /// [`nucleo::migracion_de_claude`]) y devuelve lo hecho, nada si no tocaba o el error.
     ///
@@ -214,6 +242,26 @@ pub trait DiscoDelMotor {
         &self,
         carpeta_personal: &Path,
     ) -> Result<Option<MigracionHecha>, ErrorDeMigracion>;
+    /// Vigilantes de una versión anterior que siguen en marcha en el proyecto de `raiz` (ver
+    /// [`nucleo::proyecto::vigilantes_anteriores`]). Por defecto ninguno: un motor que no mira los
+    /// procesos del sistema, como el de la inspección, no encuentra ni cierra nada.
+    fn vigilantes_anteriores(&self, _raiz: &Path) -> Vec<VigilanteAnterior> {
+        Vec::new()
+    }
+    /// Cierra el proceso de `vigilante` si sigue siendo el mismo (mismo número y misma hora de
+    /// arranque). Devuelve si lo ha cerrado. Por defecto no cierra nada.
+    fn cerrar_vigilante(&self, _vigilante: &VigilanteAnterior) -> bool {
+        false
+    }
+}
+
+/// Un vigilante de una versión anterior en marcha, con el motivo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VigilanteAnterior {
+    /// El proceso.
+    pub proceso: ProcesoEnMarcha,
+    /// Por qué es de una versión anterior.
+    pub motivo: Anterioridad,
 }
 
 /// Efectos sobre el sistema que necesitan los trabajos. Se inyecta para probar [`ejecutar`].
@@ -270,6 +318,7 @@ pub fn ejecutar(trabajo: Trabajo, motor: &dyn Motor) -> ResultadoDeTrabajo {
                 }
             }
             let lanzamiento = lanzar(&peticion, motor);
+            let vigilantes_anteriores = motor.vigilantes_anteriores(Path::new(&ruta));
             ResultadoDeTrabajo::Abierto {
                 nombre,
                 ruta,
@@ -277,6 +326,17 @@ pub fn ejecutar(trabajo: Trabajo, motor: &dyn Motor) -> ResultadoDeTrabajo {
                 informe,
                 tamano_instrucciones,
                 lanzamiento,
+                vigilantes_anteriores,
+            }
+        }
+        Trabajo::CerrarVigilantes { vigilantes } => {
+            let cerrados = vigilantes
+                .iter()
+                .filter(|vigilante| motor.cerrar_vigilante(vigilante))
+                .count();
+            ResultadoDeTrabajo::VigilantesCerrados {
+                cerrados,
+                fallidos: vigilantes.len() - cerrados,
             }
         }
         Trabajo::Borrar { nombre, ruta } => {
@@ -290,7 +350,10 @@ pub fn ejecutar(trabajo: Trabajo, motor: &dyn Motor) -> ResultadoDeTrabajo {
                 error,
             }
         }
-        Trabajo::Detectar { perfiles } => detectar(perfiles, motor),
+        Trabajo::Detectar {
+            perfiles,
+            descartadas,
+        } => detectar(perfiles, &descartadas, motor),
         Trabajo::ElegirEjecutable { indice } => ResultadoDeTrabajo::EjecutableElegido {
             indice,
             ruta: motor.elegir_ejecutable(),
@@ -298,7 +361,8 @@ pub fn ejecutar(trabajo: Trabajo, motor: &dyn Motor) -> ResultadoDeTrabajo {
         Trabajo::DarDeAltaCuenta {
             herramienta,
             perfiles,
-        } => dar_de_alta_cuenta(herramienta, perfiles, motor),
+            descartadas,
+        } => dar_de_alta_cuenta(herramienta, perfiles, &descartadas, motor),
     }
 }
 
@@ -353,17 +417,29 @@ fn lanzar(
 
 /// Pone los perfiles al día con las cuentas del equipo (ver [`incorporar_y_buscar`]) y calcula la
 /// disponibilidad de cada perfil.
-fn detectar(mut lista: Vec<PerfilDeAgente>, motor: &dyn Motor) -> ResultadoDeTrabajo {
+fn detectar(
+    mut lista: Vec<PerfilDeAgente>,
+    descartadas: &[CuentaDescartada],
+    motor: &dyn Motor,
+) -> ResultadoDeTrabajo {
     let personal = motor.carpeta_personal();
-    let (incorporacion, _) = incorporar_y_buscar(&mut lista, personal.as_deref(), motor);
-    detectado(lista, incorporacion, personal.as_deref(), motor)
+    let (incorporacion, encontradas) =
+        incorporar_y_buscar(&mut lista, descartadas, personal.as_deref(), motor);
+    detectado(
+        lista,
+        incorporacion,
+        encontradas.carpeta_personal_ilegible,
+        personal.as_deref(),
+        motor,
+    )
 }
 
 /// Resultado de una detección: los perfiles ya puestos al día, con la disponibilidad y la carpeta
-/// de cada uno.
+/// de cada uno, y el fallo de la carpeta personal si lo hubo.
 fn detectado(
     lista: Vec<PerfilDeAgente>,
     incorporacion: cuentas::Incorporacion,
+    carpeta_personal_ilegible: Option<CarpetaPersonalIlegible>,
     personal: Option<&Path>,
     motor: &dyn Motor,
 ) -> ResultadoDeTrabajo {
@@ -377,22 +453,30 @@ fn detectado(
         carpetas,
         anadidos: incorporacion.anadidos,
         normalizados: incorporacion.normalizados,
+        carpeta_personal_ilegible,
     }
 }
 
 /// Busca las cuentas del equipo y pone los perfiles al día (ver [`cuentas::incorporar_cuentas`]).
-/// Devuelve los cambios y las cuentas encontradas. Sin carpeta personal no se busca nada.
+/// Devuelve los cambios y lo encontrado, sin las cuentas `descartadas`, que ni se añaden ni cuentan
+/// como encontradas. Sin carpeta personal no se busca nada.
 fn incorporar_y_buscar(
     lista: &mut Vec<PerfilDeAgente>,
+    descartadas: &[CuentaDescartada],
     personal: Option<&Path>,
     motor: &dyn Motor,
-) -> (cuentas::Incorporacion, Vec<Cuenta>) {
+) -> (cuentas::Incorporacion, CuentasDelEquipo) {
     let Some(personal) = personal else {
-        return (cuentas::Incorporacion::default(), Vec::new());
+        return (
+            cuentas::Incorporacion::default(),
+            CuentasDelEquipo::default(),
+        );
     };
-    let encontradas = motor.cuentas_del_equipo(personal, &cuentas::manuales_de(lista, personal));
+    let mut encontradas =
+        motor.cuentas_del_equipo(personal, &cuentas::manuales_de(lista, personal));
+    encontradas.cuentas = cuentas::sin_descartadas(&encontradas.cuentas, descartadas);
     (
-        cuentas::incorporar_cuentas(lista, &encontradas, personal),
+        cuentas::incorporar_cuentas(lista, &encontradas.cuentas, personal),
         encontradas,
     )
 }
@@ -404,6 +488,7 @@ fn incorporar_y_buscar(
 fn dar_de_alta_cuenta(
     herramienta: HerramientaDelPerfil,
     mut lista: Vec<PerfilDeAgente>,
+    descartadas: &[CuentaDescartada],
     motor: &dyn Motor,
 ) -> ResultadoDeTrabajo {
     let Some(carpeta) = motor.elegir_carpeta_de_cuenta() else {
@@ -412,14 +497,25 @@ fn dar_de_alta_cuenta(
     let Some(personal) = motor.carpeta_personal() else {
         return ResultadoDeTrabajo::CuentaNoAnadida(Some(AltaRechazada::SinCarpetaPersonal));
     };
-    let (mut incorporacion, encontradas) = incorporar_y_buscar(&mut lista, Some(&personal), motor);
-    if let Err(rechazo) =
-        cuentas::dar_de_alta(&mut lista, herramienta, &carpeta, &personal, &encontradas)
-    {
+    let (mut incorporacion, encontradas) =
+        incorporar_y_buscar(&mut lista, descartadas, Some(&personal), motor);
+    if let Err(rechazo) = cuentas::dar_de_alta(
+        &mut lista,
+        herramienta,
+        &carpeta,
+        &personal,
+        &encontradas.cuentas,
+    ) {
         return ResultadoDeTrabajo::CuentaNoAnadida(Some(rechazo));
     }
     incorporacion.anadidos += 1;
-    detectado(lista, incorporacion, Some(&personal), motor)
+    detectado(
+        lista,
+        incorporacion,
+        encontradas.carpeta_personal_ilegible,
+        Some(&personal),
+        motor,
+    )
 }
 
 /// Disponibilidad de un perfil y carpeta donde vive. La carpeta se mira una sola vez en el disco

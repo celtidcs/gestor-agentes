@@ -171,6 +171,7 @@ pub fn peticion(
         ejecutable: perfil.ejecutable_expandido(&personal),
         argumentos_extra: perfil.argumentos().to_vec(),
         mensaje_inicial: Some(nucleo::plantillas::mensaje_inicial()),
+        proteger_tareas_de_fondo: perfil.protege_tareas_de_fondo(),
     }
 }
 

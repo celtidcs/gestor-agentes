@@ -176,7 +176,7 @@ pub fn papel_anotado_por_gestor(estado: &str, identidad: &str) -> Option<Papel> 
 }
 
 /// El papel de la última línea que la aplicación anotó para esa identidad, si sigue vigente: no
-/// hay después otra línea de esa identidad (la más reciente manda, paso 6 del arranque) ni, si es
+/// hay después otra línea de esa identidad (la más reciente manda, paso 5 del arranque) ni, si es
 /// Jefe, otra línea que nombre un Jefe (solo hay uno). Solo cuentan las líneas del apartado de
 /// papeles: una reserva u otra anotación de la misma identidad no relevan su papel.
 fn papel_vigente_anotado_por_gestor(estado: &str, identidad: &str) -> Option<Papel> {

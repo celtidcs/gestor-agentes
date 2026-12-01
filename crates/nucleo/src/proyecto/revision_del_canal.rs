@@ -9,7 +9,7 @@
 //! `- <Agente>, <fecha hora>: <ruta>[, <ruta>…] — <motivo>`.
 
 use canal::apartados;
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime as NaiveDateTime;
 
 use super::papeles::{self, APARTADO_PAPELES};
 
@@ -136,7 +136,8 @@ pub fn revisar(
                 .find(|l| l.identificador == identificador)
                 .map(|l| l.momento)
         });
-        let horas = ultimo.map(|momento| (ahora - momento).num_seconds() / SEGUNDOS_POR_HORA);
+        let horas =
+            ultimo.map(|momento| ahora.duration_since(momento).as_secs() / SEGUNDOS_POR_HORA);
         if horas.is_none_or(|h| h > limite) {
             avisos.push(AvisoDelCanal::ReservaSinLatido {
                 agente: reserva.agente.clone(),
@@ -196,7 +197,7 @@ pub(crate) fn latido_de(linea: &str) -> Option<NaiveDateTime> {
             .char_indices()
             .nth(longitud_de(formato))
             .map_or(resto.len(), |(i, _)| i);
-        NaiveDateTime::parse_from_str(&resto[..largo], formato).ok()
+        NaiveDateTime::strptime(formato, &resto[..largo]).ok()
     })
 }
 

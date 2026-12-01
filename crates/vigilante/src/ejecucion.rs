@@ -1,11 +1,11 @@
 //! Los tres modos del vigilante, con el disco, el reloj y los procesos. Lo que decide está en
-//! [`crate::pasada`]; aquí solo se lee, se espera, se escribe y se entrega.
+//! [`crate::pasada`]; aquí solo se lee, se espera, se escribe y se entrega. La hora y la espera
+//! entre pasadas llegan siempre por [`Tiempo`], en todos los modos, para probarlos sin esperar.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
 use std::time::Duration;
 
 use canal::contrato;
@@ -14,6 +14,7 @@ use canal::identidad::Identidad;
 
 use crate::avisos::{self, AvisosPendientes, Lote};
 use crate::entrega;
+use crate::equipo;
 use crate::hilo;
 use crate::opciones::{Modo, Opciones, ProcesoMarcado, TipoDeEntrega, VIDA_HASTA_CAMBIO_SEGUNDOS};
 use crate::pasada::{self, Resultado, Visto};
@@ -109,22 +110,59 @@ impl Contexto {
     }
 }
 
-/// Ejecuta el modo pedido y devuelve el código de salida.
+/// La hora y la espera entre pasadas que usan los modos. En producción son las del sistema
+/// ([`Tiempo::del_sistema`]); las pruebas ponen un reloj que avanza solo cuando se espera.
+#[derive(Clone, Copy)]
+pub struct Tiempo<'a> {
+    /// Hora actual.
+    pub reloj: &'a dyn Reloj,
+    /// Espera entre dos pasadas.
+    pub espera: &'a dyn Espera,
+}
+
+impl Tiempo<'static> {
+    /// El reloj del sistema y la espera con el hilo dormido.
+    #[must_use]
+    pub fn del_sistema() -> Self {
+        Self {
+            reloj: &RelojDelSistema,
+            espera: &EsperaDelSistema,
+        }
+    }
+}
+
+/// Ejecuta el modo pedido con la hora y la espera del sistema y devuelve el código de salida.
 pub fn ejecutar(
     contexto: &Contexto,
     opciones: &Opciones,
     procesos: &mut dyn Procesos,
     salida: &mut dyn Write,
 ) -> i32 {
+    ejecutar_con_tiempo(contexto, opciones, procesos, Tiempo::del_sistema(), salida)
+}
+
+/// Ejecuta el modo pedido con la hora y la espera de `tiempo` y devuelve el código de salida.
+pub fn ejecutar_con_tiempo(
+    contexto: &Contexto,
+    opciones: &Opciones,
+    procesos: &mut dyn Procesos,
+    tiempo: Tiempo<'_>,
+    salida: &mut dyn Write,
+) -> i32 {
+    if opciones.modo != Modo::Equipo {
+        anotar_sesion(contexto, opciones, procesos, tiempo.reloj);
+    }
     let resultado = match opciones.modo {
+        Modo::Equipo => decir_equipo(contexto, procesos, salida),
         Modo::UnaVez => una_vez(contexto, salida),
-        Modo::HastaCambio => hasta_cambio(contexto, opciones, procesos, salida),
-        Modo::Persistente if opciones.hijo => persistente(contexto, opciones, procesos),
+        Modo::HastaCambio => hasta_cambio(contexto, opciones, procesos, tiempo, salida),
+        Modo::Persistente if opciones.hijo => persistente(contexto, opciones, procesos, tiempo),
         Modo::Persistente if opciones.desde_terminal.is_some() => {
-            desde_terminal(contexto, opciones, procesos)
+            desde_terminal(contexto, opciones, procesos, tiempo)
         }
         Modo::Persistente => quedarse_en_segundo_plano(contexto, opciones, procesos, salida),
         Modo::AnotarHilo => anotar_hilo(contexto, salida),
+        Modo::Gancho => gancho(contexto, salida),
     };
     match resultado {
         Ok(codigo) => codigo,
@@ -132,6 +170,46 @@ pub fn ejecutar(
             let _ = writeln!(salida, "VIGILANTE: error: {error}");
             1
         }
+    }
+}
+
+/// --equipo: el Jefe, los ayudantes y el estado de su sesión (ver [`equipo`]).
+fn decir_equipo(
+    contexto: &Contexto,
+    procesos: &mut dyn Procesos,
+    salida: &mut dyn Write,
+) -> io::Result<i32> {
+    for linea in equipo::informe(&contexto.gestor, procesos) {
+        decir(salida, &linea);
+    }
+    Ok(0)
+}
+
+/// Anota en sesion.json el proceso de la herramienta del agente: el dueño que recibe el vigilante
+/// persistente o, si no, el primer ascendiente con el nombre de su herramienta. Si no lo encuentra
+/// no anota nada; si no puede escribir, sigue: la sesión es un dato para --equipo, no para vigilar.
+fn anotar_sesion(
+    contexto: &Contexto,
+    opciones: &Opciones,
+    procesos: &mut dyn Procesos,
+    reloj: &dyn Reloj,
+) {
+    let proceso = opciones.dueno.or_else(|| {
+        contrato::programas_del_agente(contexto.identidad.herramienta())
+            .iter()
+            .find_map(|programa| {
+                procesos::ascendiente_llamado(
+                    procesos,
+                    std::process::id(),
+                    programa,
+                    NIVELES_HASTA_EL_AGENTE,
+                )
+            })
+            .map(|datos| datos.marcado())
+    });
+    if let Some(proceso) = proceso {
+        let texto = vivo::texto_de_sesion(&contexto.identidad, proceso, reloj.ahora());
+        let _ = vivo::escribir_sesion(&contexto.recuerdo(), &texto);
     }
 }
 
@@ -180,6 +258,73 @@ fn una_vez(contexto: &Contexto, salida: &mut dyn Write) -> io::Result<i32> {
     Ok(0)
 }
 
+/// --gancho: una pasada para el gancho Stop de Claude Code. Si hay un cambio con etiqueta (un
+/// encargo, una mutación viva o el equipo), escribe en la salida la decisión de no terminar el
+/// turno con los avisos como motivo, según https://code.claude.com/docs/en/hooks (apartado del
+/// gancho Stop: «"block" prevents Claude from stopping», consultado el 2026-12-01). Si no, no
+/// escribe nada y Claude termina. Guarda lo visto, así que el mismo cambio no vuelve a bloquear.
+/// La primera vez, sin referencia, solo guarda lo visto.
+fn gancho(contexto: &Contexto, salida: &mut dyn Write) -> io::Result<i32> {
+    let archivos = contexto.leer_canal()?;
+    let Some(antes) = recuerdo::leer(&contexto.recuerdo()) else {
+        recuerdo::guardar(
+            &contexto.recuerdo(),
+            &pasada::primera(&archivos, &contexto.identidad),
+        )?;
+        return Ok(0);
+    };
+    let resultado = pasada::comparar(
+        &antes,
+        &archivos,
+        &contexto.identidad,
+        &contexto.leer_propia(),
+    );
+    if resultado.visto != antes {
+        recuerdo::guardar(&contexto.recuerdo(), &resultado.visto)?;
+    }
+    if resultado.hay_etiquetas() {
+        let avisos: Vec<String> = resultado
+            .cambios
+            .iter()
+            .filter(|cambio| cambio.etiquetado())
+            .map(|cambio| cambio.linea(&contexto.identidad))
+            .collect();
+        decir(salida, &decision_de_seguir(&avisos));
+    }
+    Ok(0)
+}
+
+/// Motivo que se da a Claude Code para que no termine el turno.
+const MOTIVO_DEL_GANCHO: &str =
+    "Hay novedades en el canal para ti: atiéndelas antes de terminar el turno.";
+
+/// JSON de la decisión «block» del gancho Stop, con los `avisos` en el motivo.
+#[must_use]
+pub fn decision_de_seguir(avisos: &[String]) -> String {
+    let motivo = format!("{MOTIVO_DEL_GANCHO}\n{}", avisos.join("\n"));
+    format!(
+        "{{\"decision\":\"block\",\"reason\":\"{}\"}}",
+        cadena_json(&motivo)
+    )
+}
+
+/// Escapa un texto para ponerlo entre comillas en JSON (RFC 8259, apartado 7).
+fn cadena_json(texto: &str) -> String {
+    let mut escapado = String::with_capacity(texto.len());
+    for caracter in texto.chars() {
+        match caracter {
+            '"' => escapado.push_str("\\\""),
+            '\\' => escapado.push_str("\\\\"),
+            '\n' => escapado.push_str("\\n"),
+            '\r' => escapado.push_str("\\r"),
+            '\t' => escapado.push_str("\\t"),
+            c if u32::from(c) < 0x20 => escapado.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => escapado.push(c),
+        }
+    }
+    escapado
+}
+
 /// Escribe una línea por cambio.
 fn avisar(contexto: &Contexto, resultado: &Resultado, salida: &mut dyn Write) {
     for cambio in &resultado.cambios {
@@ -206,11 +351,13 @@ struct Guardia {
 }
 
 impl Guardia {
-    /// Toma el relevo: anota la marca de este vigilante, que hace terminar al anterior.
+    /// Toma el relevo: anota la marca de este vigilante, que hace terminar al anterior. La vida
+    /// se cuenta desde `ahora`.
     fn tomar(
         contexto: &Contexto,
         duenos: Vec<ProcesoMarcado>,
         vida: Option<u64>,
+        ahora: u64,
     ) -> io::Result<Self> {
         let relevo = vivo::ruta_de_relevo(&contexto.gestor, &contexto.nombre());
         if let Some(carpeta) = relevo.parent() {
@@ -222,19 +369,19 @@ impl Guardia {
             relevo,
             marca,
             duenos,
-            fin_de_vida: vida.map(|segundos| vivo::ahora().saturating_add(segundos)),
+            fin_de_vida: vida.map(|segundos| ahora.saturating_add(segundos)),
         })
     }
 
-    /// Si hay que terminar, y por qué.
-    fn fin(&self, procesos: &mut dyn Procesos) -> Option<Fin> {
+    /// Si hay que terminar a la hora `ahora`, y por qué.
+    fn fin(&self, procesos: &mut dyn Procesos, ahora: u64) -> Option<Fin> {
         if vivo::marca_escrita(&self.relevo) != self.marca {
             return Some(Fin::Relevado);
         }
         if !self.duenos.iter().all(|d| procesos::vivo(procesos, *d)) {
             return Some(Fin::SinDueno);
         }
-        if self.fin_de_vida.is_some_and(|fin| vivo::ahora() >= fin) {
+        if self.fin_de_vida.is_some_and(|fin| ahora >= fin) {
             return Some(Fin::PorTiempo);
         }
         None
@@ -257,25 +404,27 @@ struct Rastro {
 }
 
 impl Rastro {
-    /// Toma el relevo y escribe vivo.json.
+    /// Toma el relevo y escribe vivo.json, con la hora de `reloj`.
     fn tomar(
         contexto: &Contexto,
         procesos: &mut dyn Procesos,
         modo: Modo,
         duenos: Vec<ProcesoMarcado>,
         vida: Option<u64>,
+        reloj: &dyn Reloj,
     ) -> io::Result<Self> {
-        let guardia = Guardia::tomar(contexto, duenos, vida)?;
+        let ahora = reloj.ahora();
+        let guardia = Guardia::tomar(contexto, duenos, vida, ahora)?;
         Ok(Self {
             guardia,
-            vivo: escribir_vivo(contexto, procesos, modo),
+            vivo: escribir_vivo(contexto, procesos, modo, ahora),
             recuerdo: contexto.recuerdo(),
         })
     }
 
-    /// Si hay que terminar, y por qué.
-    fn fin(&self, procesos: &mut dyn Procesos) -> Option<Fin> {
-        self.guardia.fin(procesos)
+    /// Si hay que terminar a la hora `ahora`, y por qué.
+    fn fin(&self, procesos: &mut dyn Procesos, ahora: u64) -> Option<Fin> {
+        self.guardia.fin(procesos, ahora)
     }
 }
 
@@ -306,6 +455,7 @@ fn hasta_cambio(
     contexto: &Contexto,
     opciones: &Opciones,
     procesos: &mut dyn Procesos,
+    tiempo: Tiempo<'_>,
     salida: &mut dyn Write,
 ) -> io::Result<i32> {
     let Some(antes) = recuerdo::leer(&contexto.recuerdo()) else {
@@ -318,10 +468,17 @@ fn hasta_cambio(
         .map(procesos::DatosDeProceso::marcado)
         .collect();
     let vida = opciones.vida_segundos.or(Some(VIDA_HASTA_CAMBIO_SEGUNDOS));
-    let rastro = Rastro::tomar(contexto, procesos, Modo::HastaCambio, duenos, vida)?;
+    let rastro = Rastro::tomar(
+        contexto,
+        procesos,
+        Modo::HastaCambio,
+        duenos,
+        vida,
+        tiempo.reloj,
+    )?;
     let espera = Duration::from_secs(opciones.intervalo_segundos);
     loop {
-        if let Some(fin) = rastro.fin(procesos) {
+        if let Some(fin) = rastro.fin(procesos, tiempo.reloj.ahora()) {
             decir(salida, &mensaje_de_fin(&fin, &contexto.identidad));
             return Ok(0);
         }
@@ -338,21 +495,27 @@ fn hasta_cambio(
             let lote = Lote::de_resultado(&resultado);
             let _ = vivo::anotar_aviso(
                 &contexto.recuerdo(),
-                vivo::ahora(),
+                tiempo.reloj.ahora(),
                 &lote.etiquetas,
                 &lote.archivos,
                 ANOTACION_DE_HASTA_CAMBIO,
             );
             return Ok(0);
         }
-        thread::sleep(espera);
+        tiempo.espera.esperar(espera);
     }
 }
 
-/// Escribe vivo.json con el proceso propio; devuelve su texto para borrarlo al terminar.
-fn escribir_vivo(contexto: &Contexto, procesos: &mut dyn Procesos, modo: Modo) -> Option<String> {
+/// Escribe vivo.json con el proceso propio y la hora `ahora`; devuelve su texto para borrarlo al
+/// terminar.
+fn escribir_vivo(
+    contexto: &Contexto,
+    procesos: &mut dyn Procesos,
+    modo: Modo,
+    ahora: u64,
+) -> Option<String> {
     let propio = procesos.datos(std::process::id())?.marcado();
-    let texto = vivo::texto_vivo(&contexto.identidad, propio, modo, vivo::ahora());
+    let texto = vivo::texto_vivo(&contexto.identidad, propio, modo, ahora);
     vivo::escribir_vivo(&contexto.recuerdo(), &texto).ok()?;
     Some(texto)
 }
@@ -486,6 +649,7 @@ fn desde_terminal(
     contexto: &Contexto,
     opciones: &Opciones,
     procesos: &mut dyn Procesos,
+    tiempo: Tiempo<'_>,
 ) -> io::Result<i32> {
     let Some(pid) = opciones.desde_terminal else {
         return Ok(CODIGO_DE_USO);
@@ -493,7 +657,7 @@ fn desde_terminal(
     let Some(terminal) = procesos.datos(pid).map(|datos| datos.marcado()) else {
         return Ok(CODIGO_DE_USO);
     };
-    let arranque = vivo::ahora();
+    let arranque = tiempo.reloj.ahora();
     let espera = Duration::from_secs(opciones.intervalo_segundos);
     while procesos::vivo(procesos, terminal) {
         let codex = procesos::descendiente_llamado(&procesos.todos(), pid, &NOMBRES_DE_CODEX);
@@ -508,10 +672,10 @@ fn desde_terminal(
                     hijo: true,
                     ..opciones.clone()
                 };
-                return persistente(contexto, &con_dueno, procesos);
+                return persistente(contexto, &con_dueno, procesos, tiempo);
             }
         }
-        thread::sleep(espera);
+        tiempo.espera.esperar(espera);
     }
     Ok(0)
 }
@@ -556,6 +720,7 @@ fn persistente(
     contexto: &Contexto,
     opciones: &Opciones,
     procesos: &mut dyn Procesos,
+    tiempo: Tiempo<'_>,
 ) -> io::Result<i32> {
     let (Some(dueno), Some(codex), Some(hilo)) = (
         opciones.dueno,
@@ -570,6 +735,7 @@ fn persistente(
         Modo::Persistente,
         vec![dueno],
         opciones.vida_segundos,
+        tiempo.reloj,
     )?;
     let entregador = EntregaConCodex {
         codex,
@@ -577,8 +743,8 @@ fn persistente(
         hilo,
     };
     let mundo = Mundo {
-        reloj: &RelojDelSistema,
-        espera: &EsperaDelSistema,
+        reloj: tiempo.reloj,
+        espera: tiempo.espera,
         entregador: &entregador,
         intervalo: Duration::from_secs(opciones.intervalo_segundos),
     };
@@ -611,7 +777,7 @@ fn vigilar_y_entregar(
         }
     };
     let mut pendientes = AvisosPendientes::default();
-    while rastro.fin(procesos).is_none() {
+    while rastro.fin(procesos, mundo.reloj.ahora()).is_none() {
         if let Ok(archivos) = contexto.leer_canal() {
             let resultado = pasada::comparar(
                 &visto,

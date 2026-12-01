@@ -4,7 +4,7 @@
 //! su propia carpeta, y con ella Claude Code guarda su estado (proyectos, servidores MCP, ajustes de
 //! la sesión) dentro de esa carpeta. Desde la 3.9.0 la abre quitando la variable, como manda la
 //! biblioteca deteccion-agentes, y entonces Claude Code lee el archivo de la carpeta personal,
-//! que puede ser otro y más antiguo. Por decisión del Director (2026-11-23), antes de abrir por
+//! que puede ser otro y más antiguo. Por eso, antes de abrir por
 //! primera vez esa cuenta con la 3.9.0, Gestor guarda en su carpeta de datos una copia del archivo
 //! de la carpeta personal y pone en su lugar el que usaba la cuenta. Si ese archivo no existe, no
 //! toca nada.

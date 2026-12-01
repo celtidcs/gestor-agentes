@@ -100,11 +100,20 @@ carpeta_release() {
     fi
 }
 
-# Compila en release con el Cargo.lock confirmado (--locked).
+# Compila en release con el Cargo.lock confirmado (--locked). Las rutas de la
+# carpeta de cargo, del proyecto y de la compilación se cambian por nombres
+# genéricos (opción --remap-path-prefix de rustc), para que el ejecutable no
+# lleve las rutas del equipo en que se compila. Van en CARGO_ENCODED_RUSTFLAGS,
+# separadas por el carácter 0x1f, porque admite rutas con espacios; si estaba
+# fijada RUSTFLAGS, cargo la ignora durante esta compilación.
 compilar() {
     local argumentos=(build --release --locked -p "$PAQUETE" -p "$PAQUETE_VIGILANTE" --manifest-path "$RAIZ_PROYECTO/Cargo.toml")
     [ -n "$objetivo" ] && argumentos+=(--target "$objetivo")
-    cargo "${argumentos[@]}" || fallar "la compilación ha fallado."
+    local carpeta_cargo="${CARGO_HOME:-$HOME/.cargo}"
+    local carpeta_target="${CARGO_TARGET_DIR:-$RAIZ_PROYECTO/target}"
+    local separador=$'\x1f'
+    local remapeos="--remap-path-prefix=$RAIZ_PROYECTO=gestor-agentes${separador}--remap-path-prefix=$carpeta_target=target${separador}--remap-path-prefix=$carpeta_cargo=cargo"
+    CARGO_ENCODED_RUSTFLAGS="$remapeos" cargo "${argumentos[@]}" || fallar "la compilación ha fallado."
 }
 
 # Vacía el destino salvo datos/. Se vacía en lugar de borrarlo para no

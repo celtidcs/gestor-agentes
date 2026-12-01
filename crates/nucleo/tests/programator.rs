@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime as NaiveDateTime;
 use nucleo::plantillas::{self, DocumentoDeConsulta, EsqueletoGestor};
 use nucleo::proyecto::catalogo;
 use nucleo::proyecto::inicializador::{bandejas_sin_podar, es_bandeja};
@@ -39,7 +39,7 @@ fn bandeja_de_programator(intervencion: &str) -> Bandeja {
 }
 
 fn hora(texto: &str) -> NaiveDateTime {
-    NaiveDateTime::parse_from_str(texto, "%Y-%m-%d %H:%M:%S").unwrap()
+    NaiveDateTime::strptime("%Y-%m-%d %H:%M:%S", texto).unwrap()
 }
 
 #[test]

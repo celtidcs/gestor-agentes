@@ -6,6 +6,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use crate::npm;
 use crate::terminal::{self, Asignacion, PrevioDeTerminal, TERMINALES_LINUX};
 use crate::textos;
 use crate::toml::cadena_toml;
@@ -21,8 +22,8 @@ const NOMBRE_CODEX: &str = "codex";
 /// Extensiones de Claude en Windows, por orden: npm instala Claude Code con un lanzador .cmd.
 const EXTENSIONES_CLAUDE_WINDOWS: [&str; 2] = [".exe", ".cmd"];
 /// Extensiones de Codex CLI en Windows, por orden. Se acepta .cmd (npm instala codex con un
-/// lanzador .cmd), porque la ruta del proyecto no va en los argumentos: la carpeta se fija en el
-/// guion con Set-Location. Los argumentos del perfil sí pasan, y los escribe el usuario.
+/// lanzador .cmd); al abrirlo, [`npm::programa_directo`] lo cambia por node y su guion, para que
+/// cmd.exe no reinterprete los argumentos, que llevan la ruta del proyecto.
 const EXTENSIONES_CODEX_WINDOWS: [&str; 2] = [".exe", ".cmd"];
 /// Nombre del ejecutable de agy, la CLI de Antigravity, sin extensión.
 const NOMBRE_AGY: &str = "agy";
@@ -45,6 +46,13 @@ const SEPARADOR_TITULO: &str = " · ";
 /// Variable que, vacía, evita que Claude Code se crea anidado si la app se abrió desde una
 /// sesión suya.
 const VARIABLE_CLAUDECODE: &str = "CLAUDECODE";
+/// Variable que, a 1, impide que Claude Code pare sus tareas de fondo inactivas cuando falta
+/// memoria. Tiene que estar en el entorno con que arranca: ponerla desde dentro de la sesión no
+/// sirve. La documentación oficial de Claude Code no la recoge; consta en el aviso que da el
+/// propio Claude Code al pararlas y en https://github.com/anthropics/claude-code/issues/71459.
+const VARIABLE_TAREAS_DE_FONDO_CLAUDE: &str = "CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP";
+/// Valor que activa esa protección.
+const VALOR_TAREAS_DE_FONDO_PROTEGIDAS: &str = "1";
 /// Opción con la que Programator recibe la carpeta del proyecto.
 const OPCION_RUTA_PROGRAMATOR: &str = "--ruta";
 /// Opción de agy que abre la sesión interactiva con un primer mensaje: «-i Short alias for
@@ -94,6 +102,28 @@ const OPCIONES_DE_PERMISOS_DE_CODEX: [&str; 6] = [
     "--approve-for-me",
     "--dangerously-bypass-approvals-and-sandbox",
 ];
+
+/// En Windows, abrir los shells de las órdenes de Codex sin login, es decir, sin el perfil de
+/// PowerShell del usuario. Dentro del entorno aislado de Codex ese perfil no se puede cargar
+/// («Error en la comprobación de AuthorizationManager» en cada orden) y, sin login, el error
+/// desaparece (comprobado con Codex CLI 0.171.0 en Windows 11 el 2026-12-01). La clave es
+/// `allow_login_shell` de https://developers.openai.com/codex/config-reference.
+const SIN_LOGIN_EN_WINDOWS: [&str; 2] = ["-c", "allow_login_shell=false"];
+
+/// Clave de configuración de Codex que decide si sus órdenes usan un shell con login. Si el
+/// perfil la pasa con `-c`, manda el perfil y Gestor no añade [`SIN_LOGIN_EN_WINDOWS`].
+const CLAVE_DEL_SHELL_CON_LOGIN: &str = "allow_login_shell";
+
+/// Ruta del socket del servicio de fondo de Codex dentro de la carpeta de su cuenta: el
+/// `socketPath` que da `codex app-server daemon version` (Codex CLI 0.171.0, 2026-12-01) es
+/// `<CODEX_HOME>/app-server-control/app-server-control.sock`.
+const SOCKET_DEL_SERVICIO_CODEX: [&str; 2] = ["app-server-control", "app-server-control.sock"];
+
+/// Bytes que puede medir la ruta de un socket de Unix sin contar el nulo final: `sun_path` tiene
+/// 108 bytes (UNIX_PATH_MAX en afunix.h de Windows; unix(7) en Linux) y la ruta tiene que ser
+/// más corta. Con una ruta de 113 bytes, Codex no conecta con su servicio («path must be shorter
+/// than SUN_LEN»); con una de 89, sí (Codex CLI 0.171.0 en Windows 11, 2026-12-01).
+const MAXIMO_DE_LA_RUTA_DEL_SOCKET: usize = 107;
 
 /// Opción de Codex que fija una clave de configuración solo para esta sesión: «Use `-c` /
 /// `--config` when you need to override an arbitrary key» (https://learn.chatgpt.com/docs/config-file/config-advanced).
@@ -218,7 +248,9 @@ struct OrdenDeTerminal<'a> {
     programa: &'a Path,
     argumentos: Vec<&'a str>,
     carpetas_a_crear: Vec<PathBuf>,
-    /// Lo que la terminal lanza antes: el vigilante persistente de Codex, solo en su plan.
+    /// Archivos que se escriben antes, como la anotación de los proyectos de agy.
+    archivos_a_escribir: Vec<(PathBuf, String)>,
+    /// Lo que la terminal lanza antes: el vigilante persistente de Codex en su plan, o un aviso.
     previo: PrevioDeTerminal,
 }
 
@@ -273,6 +305,7 @@ fn plan_en_terminal(
         variables: Vec::new(),
         carpeta: orden.carpeta.to_path_buf(),
         carpetas_a_crear: orden.carpetas_a_crear,
+        archivos_a_escribir: orden.archivos_a_escribir,
     })
 }
 
@@ -312,7 +345,8 @@ fn plan_de_claude(
     sistema: Sistema,
     entorno: &dyn EntornoDelSistema,
 ) -> Result<PlanDeLanzamiento, ErrorDeLanzamiento> {
-    let ejecutable = ejecutable_de(peticion, sistema, entorno)?;
+    let programa =
+        npm::programa_directo(ejecutable_de(peticion, sistema, entorno)?, sistema, entorno);
     let cuenta = cambio_de_cuenta(peticion)?;
     let mut variables = vec![
         asignacion_de_identidad(peticion),
@@ -322,6 +356,7 @@ fn plan_de_claude(
             valor: "",
         },
     ];
+    variables.extend(proteccion_de_tareas_de_fondo(peticion));
     variables.extend(cuenta.poner);
     plan_en_terminal(
         OrdenDeTerminal {
@@ -329,14 +364,29 @@ fn plan_de_claude(
             variables,
             quitadas: cuenta.quitar.into_iter().collect(),
             carpeta: &peticion.carpeta_proyecto,
-            programa: &ejecutable,
-            argumentos: mensaje_inicial(peticion).into_iter().collect(),
+            programa: &programa.ruta,
+            argumentos: programa
+                .guion
+                .as_deref()
+                .into_iter()
+                .chain(mensaje_inicial(peticion))
+                .collect(),
             carpetas_a_crear: cuenta.carpeta_a_crear.into_iter().collect(),
+            archivos_a_escribir: Vec::new(),
             previo: PrevioDeTerminal::Ninguno,
         },
         sistema,
         entorno,
     )
+}
+
+/// La variable que protege las tareas de fondo de Claude Code, si el perfil lo pide (ver
+/// [`PeticionDeLanzamiento::proteger_tareas_de_fondo`]).
+fn proteccion_de_tareas_de_fondo(peticion: &PeticionDeLanzamiento) -> Option<Asignacion<'static>> {
+    peticion.proteger_tareas_de_fondo.then_some(Asignacion {
+        nombre: VARIABLE_TAREAS_DE_FONDO_CLAUDE,
+        valor: VALOR_TAREAS_DE_FONDO_PROTEGIDAS,
+    })
 }
 
 /// Lo que el ajuste de entorno de la cuenta cambia en la terminal: la variable que pone (con la
@@ -390,7 +440,8 @@ fn plan_de_codex(
     sistema: Sistema,
     entorno: &dyn EntornoDelSistema,
 ) -> Result<PlanDeLanzamiento, ErrorDeLanzamiento> {
-    let ejecutable = ejecutable_de(peticion, sistema, entorno)?;
+    let programa =
+        npm::programa_directo(ejecutable_de(peticion, sistema, entorno)?, sistema, entorno);
     let variables_de_ordenes = variables_de_ordenes_codex(peticion)?;
     let cuenta = cambio_de_cuenta(peticion)?;
     let mut variables = vec![
@@ -404,20 +455,70 @@ fn plan_de_codex(
             variables,
             quitadas: cuenta.quitar.into_iter().collect(),
             carpeta: &peticion.carpeta_proyecto,
-            programa: &ejecutable,
-            argumentos: variables_de_ordenes
-                .iter()
-                .map(String::as_str)
+            programa: &programa.ruta,
+            argumentos: programa
+                .guion
+                .as_deref()
+                .into_iter()
+                .chain(variables_de_ordenes.iter().map(String::as_str))
                 .chain(argumentos_del_perfil(peticion))
                 .chain(permisos_de_codex(peticion, sistema))
+                .chain(sin_login_de_codex(peticion, sistema))
                 .chain(mensaje_inicial(peticion))
                 .collect(),
             carpetas_a_crear: cuenta.carpeta_a_crear.into_iter().collect(),
-            previo: PrevioDeTerminal::VigilanteDeCodex,
+            archivos_a_escribir: Vec::new(),
+            previo: PrevioDeTerminal::VigilanteDeCodex {
+                aviso: carpeta_de_la_cuenta_codex(peticion, entorno)
+                    .filter(|carpeta| socket_demasiado_largo(carpeta))
+                    .map(|_| textos::AVISO_DE_CUENTA_CODEX_CON_RUTA_LARGA),
+            },
         },
         sistema,
         entorno,
     )
+}
+
+/// En Windows, [`SIN_LOGIN_EN_WINDOWS`], salvo que el perfil fije él
+/// [`CLAVE_DEL_SHELL_CON_LOGIN`] con `-c`. En Linux, nada: allí el perfil del shell carga y puede
+/// poner el PATH que necesitan las órdenes.
+fn sin_login_de_codex(peticion: &PeticionDeLanzamiento, sistema: Sistema) -> Vec<&'static str> {
+    let lo_fija_el_perfil = peticion.argumentos_extra.iter().any(|argumento| {
+        argumento
+            .strip_prefix(CLAVE_DEL_SHELL_CON_LOGIN)
+            .is_some_and(|resto| resto.starts_with('='))
+    });
+    if sistema == Sistema::Windows && !lo_fija_el_perfil {
+        SIN_LOGIN_EN_WINDOWS.to_vec()
+    } else {
+        Vec::new()
+    }
+}
+
+/// Carpeta de la cuenta de Codex con que se abre la sesión: la que pone el ajuste de la cuenta o,
+/// si el ajuste quita CODEX_HOME, la de por defecto en la carpeta personal. Nada si no se sabe.
+fn carpeta_de_la_cuenta_codex(
+    peticion: &PeticionDeLanzamiento,
+    entorno: &dyn EntornoDelSistema,
+) -> Option<PathBuf> {
+    match &peticion.ajuste_de_entorno {
+        Some(AjusteDeEntorno::Poner { valor, .. }) => Some(valor.clone()),
+        Some(AjusteDeEntorno::Quitar { .. }) => entorno.carpeta_personal().map(|personal| {
+            deteccion_agentes::Herramienta::CodexCli.carpeta_por_defecto(&personal)
+        }),
+        None => None,
+    }
+}
+
+/// Indica si el socket del servicio de Codex de esa carpeta de cuenta
+/// ([`SOCKET_DEL_SERVICIO_CODEX`]) pasa de [`MAXIMO_DE_LA_RUTA_DEL_SOCKET`] bytes.
+fn socket_demasiado_largo(carpeta_de_la_cuenta: &Path) -> bool {
+    let socket = SOCKET_DEL_SERVICIO_CODEX
+        .iter()
+        .fold(carpeta_de_la_cuenta.to_path_buf(), |ruta, parte| {
+            ruta.join(parte)
+        });
+    socket.as_os_str().as_encoded_bytes().len() > MAXIMO_DE_LA_RUTA_DEL_SOCKET
 }
 
 /// Opciones `-c shell_environment_policy.set.<variable>=<valor>` con GESTOR_AGENTE y
@@ -484,14 +585,94 @@ fn fija_permisos_de_codex(argumento: &str) -> bool {
             .any(|clave| con_valor(clave, &['=', '.']))
 }
 
+/// Cómo se abre agy en el proyecto de la carpeta: sus opciones, los archivos que hay que escribir
+/// antes y lo que la terminal enseña antes.
+struct ProyectoParaAgy {
+    opciones: Vec<String>,
+    archivos_a_escribir: Vec<(PathBuf, String)>,
+    previo: PrevioDeTerminal,
+}
+
 /// Opciones de agy para abrir la sesión en el proyecto de la carpeta: `--project <id>` si lo
-/// tiene, `--new-project` si los proyectos se leen y ninguno la tiene, y nada si no se entiende
-/// ningún proyecto (entonces no se abre).
-fn opciones_de_proyecto_agy(proyecto: crate::agy::ProyectoDeAgy) -> Option<Vec<String>> {
-    match proyecto {
-        crate::agy::ProyectoDeAgy::Encontrado(id) => Some(vec![OPCION_PROYECTO_AGY.to_owned(), id]),
-        crate::agy::ProyectoDeAgy::Falta => Some(vec![OPCION_PROYECTO_NUEVO_AGY.to_owned()]),
-        crate::agy::ProyectoDeAgy::Ilegible => None,
+/// tiene y `--new-project` si los proyectos se leen y ninguno la tiene. Si no se entiende ningún
+/// proyecto, decide por los nombres de sus archivos ([`proyecto_de_agy_sin_formato`]).
+fn proyecto_para_agy(
+    peticion: &PeticionDeLanzamiento,
+    entorno: &dyn EntornoDelSistema,
+) -> ProyectoParaAgy {
+    let opciones = match entorno.proyecto_de_agy(&peticion.carpeta_proyecto) {
+        crate::agy::ProyectoDeAgy::Encontrado(id) => vec![OPCION_PROYECTO_AGY.to_owned(), id],
+        crate::agy::ProyectoDeAgy::Falta => vec![OPCION_PROYECTO_NUEVO_AGY.to_owned()],
+        crate::agy::ProyectoDeAgy::Ilegible => {
+            return proyecto_de_agy_sin_formato(peticion, entorno)
+        }
+    };
+    ProyectoParaAgy {
+        opciones,
+        archivos_a_escribir: Vec::new(),
+        previo: PrevioDeTerminal::Ninguno,
+    }
+}
+
+/// agy cuyos proyectos no se entienden: decide con [`crate::agy::decidir_sin_formato`], leyendo
+/// y anotando en la carpeta del agente dentro de .gestor. Sin identidad válida no hay carpeta
+/// donde anotar, y se abre siempre con un proyecto nuevo.
+fn proyecto_de_agy_sin_formato(
+    peticion: &PeticionDeLanzamiento,
+    entorno: &dyn EntornoDelSistema,
+) -> ProyectoParaAgy {
+    use crate::agy::{
+        decidir_sin_formato, ids_del_texto, texto_de_ids, DecisionSinFormato,
+        ARCHIVO_DEL_PROYECTO_ADOPTADO, ARCHIVO_DE_PROYECTOS_ANTERIORES, AVISO_DE_VARIOS_PROYECTOS,
+    };
+    let carpeta = canal::identidad::Identidad::leer(&peticion.identidad)
+        .ok()
+        .map(|identidad| {
+            peticion
+                .carpeta_proyecto
+                .join(canal::contrato::CARPETA_GESTOR)
+                .join(identidad.nombre_de_archivos())
+        });
+    let leer = |archivo: &str| {
+        carpeta
+            .as_ref()
+            .and_then(|carpeta| entorno.leer_texto(&carpeta.join(archivo)))
+            .map(|texto| ids_del_texto(&texto))
+    };
+    let ids = entorno.ids_de_proyectos_agy();
+    let guardado = leer(ARCHIVO_DEL_PROYECTO_ADOPTADO).and_then(|ids| ids.into_iter().next());
+    let antes = leer(ARCHIVO_DE_PROYECTOS_ANTERIORES);
+    let anotar = |archivo: &str, ids: &[String]| -> Vec<(PathBuf, String)> {
+        carpeta
+            .iter()
+            .map(|carpeta| (carpeta.join(archivo), texto_de_ids(ids)))
+            .collect()
+    };
+    match decidir_sin_formato(&ids, guardado.as_deref(), antes.as_deref()) {
+        DecisionSinFormato::Usar { id, adoptado } => ProyectoParaAgy {
+            archivos_a_escribir: if adoptado {
+                anotar(ARCHIVO_DEL_PROYECTO_ADOPTADO, std::slice::from_ref(&id))
+            } else {
+                Vec::new()
+            },
+            opciones: vec![OPCION_PROYECTO_AGY.to_owned(), id],
+            previo: PrevioDeTerminal::Ninguno,
+        },
+        DecisionSinFormato::Nuevo {
+            anotar: actuales,
+            varios_nuevos,
+        } => ProyectoParaAgy {
+            opciones: vec![OPCION_PROYECTO_NUEVO_AGY.to_owned()],
+            archivos_a_escribir: anotar(ARCHIVO_DE_PROYECTOS_ANTERIORES, &actuales)
+                .into_iter()
+                .chain(anotar(ARCHIVO_DEL_PROYECTO_ADOPTADO, &[]))
+                .collect(),
+            previo: if varios_nuevos {
+                PrevioDeTerminal::Aviso(AVISO_DE_VARIOS_PROYECTOS)
+            } else {
+                PrevioDeTerminal::Ninguno
+            },
+        },
     }
 }
 
@@ -504,10 +685,7 @@ fn plan_de_gemini(
     entorno: &dyn EntornoDelSistema,
 ) -> Result<PlanDeLanzamiento, ErrorDeLanzamiento> {
     let ejecutable = ejecutable_de(peticion, sistema, entorno)?;
-    let proyecto = opciones_de_proyecto_agy(entorno.proyecto_de_agy(&peticion.carpeta_proyecto))
-        .ok_or_else(|| ErrorDeLanzamiento::SinProyectoDeAgy {
-            carpeta: peticion.carpeta_proyecto.clone(),
-        })?;
+    let proyecto = proyecto_para_agy(peticion, entorno);
     plan_en_terminal(
         OrdenDeTerminal {
             titulo: titulo(peticion),
@@ -519,6 +697,7 @@ fn plan_de_gemini(
             carpeta: &peticion.carpeta_proyecto,
             programa: &ejecutable,
             argumentos: proyecto
+                .opciones
                 .iter()
                 .map(String::as_str)
                 .chain(argumentos_del_perfil(peticion))
@@ -529,7 +708,8 @@ fn plan_de_gemini(
                 )
                 .collect(),
             carpetas_a_crear: Vec::new(),
-            previo: PrevioDeTerminal::Ninguno,
+            archivos_a_escribir: proyecto.archivos_a_escribir,
+            previo: proyecto.previo,
         },
         sistema,
         entorno,
@@ -625,6 +805,7 @@ fn plan_de_programator(
                     como_texto(&peticion.carpeta_proyecto)?,
                 ],
                 carpetas_a_crear: Vec::new(),
+                archivos_a_escribir: Vec::new(),
                 previo: PrevioDeTerminal::Ninguno,
             },
             sistema,
@@ -640,6 +821,7 @@ fn plan_de_programator(
         variables: vec![variable_de_identidad(peticion)],
         carpeta,
         carpetas_a_crear: Vec::new(),
+        archivos_a_escribir: Vec::new(),
     })
 }
 

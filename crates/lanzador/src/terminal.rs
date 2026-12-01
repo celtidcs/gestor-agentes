@@ -128,6 +128,16 @@ fn vigilante_de_codex_bash() -> String {
     format!("if [ -x '{vigilante}' ]; then '{vigilante}' {opciones} $$ >/dev/null 2>&1 & fi; ")
 }
 
+/// Orden de PowerShell que enseña un aviso en la terminal.
+fn aviso_powershell(aviso: &str) -> String {
+    format!("Write-Warning '{}'", comilla_simple_powershell(aviso))
+}
+
+/// Orden de bash que enseña un aviso en la terminal, por la salida de errores.
+fn aviso_bash(aviso: &str) -> String {
+    format!("printf '%s\\n' '{}' >&2; ", comilla_simple_bash(aviso))
+}
+
 /// Variable de entorno que se fija dentro del guion de la terminal.
 pub(crate) struct Asignacion<'a> {
     /// Nombre de la variable; lo fija el programa, nunca el usuario.
@@ -141,8 +151,13 @@ pub(crate) struct Asignacion<'a> {
 pub(crate) enum PrevioDeTerminal {
     /// Nada.
     Ninguno,
-    /// El vigilante persistente de Codex, oculto y en segundo plano.
-    VigilanteDeCodex,
+    /// El vigilante persistente de Codex, oculto y en segundo plano, y después el aviso, si lo hay.
+    VigilanteDeCodex {
+        /// Aviso para el usuario antes de abrir Codex.
+        aviso: Option<&'static str>,
+    },
+    /// Un aviso para el usuario, en la terminal, antes de abrir el agente.
+    Aviso(&'static str),
 }
 
 /// Guion de PowerShell que fija el título (y lo restaura cada segundo con un temporizador, porque
@@ -183,8 +198,13 @@ pub(crate) fn guion_powershell(
         "Set-Location -LiteralPath '{}'",
         comilla_simple_powershell(carpeta)
     ));
-    if previo == PrevioDeTerminal::VigilanteDeCodex {
-        partes.push(vigilante_de_codex_powershell());
+    match previo {
+        PrevioDeTerminal::VigilanteDeCodex { aviso } => {
+            partes.push(vigilante_de_codex_powershell());
+            partes.extend(aviso.map(aviso_powershell));
+        }
+        PrevioDeTerminal::Aviso(aviso) => partes.push(aviso_powershell(aviso)),
+        PrevioDeTerminal::Ninguno => {}
     }
     let mut llamada = format!("& '{}'", comilla_simple_powershell(ejecutable));
     for argumento in argumentos {
@@ -200,7 +220,7 @@ pub(crate) fn guion_powershell(
 pub(crate) fn argumentos_powershell(guion: &str) -> Vec<OsString> {
     vec![
         OsString::from("-NoExit"),
-        OsString::from("-EncodedCommand"),
+        OsString::from(crate::sin_herencia::ORDEN_CODIFICADA),
         OsString::from(orden_codificada_powershell(guion)),
     ]
 }
@@ -227,8 +247,15 @@ pub(crate) fn guion_bash(
         )
         .collect();
     anadir_entre_comillas(&mut guion, "cd ", &comilla_simple_bash(carpeta), "; ");
-    if previo == PrevioDeTerminal::VigilanteDeCodex {
-        guion.push_str(&vigilante_de_codex_bash());
+    match previo {
+        PrevioDeTerminal::VigilanteDeCodex { aviso } => {
+            guion.push_str(&vigilante_de_codex_bash());
+            if let Some(aviso) = aviso {
+                guion.push_str(&aviso_bash(aviso));
+            }
+        }
+        PrevioDeTerminal::Aviso(aviso) => guion.push_str(&aviso_bash(aviso)),
+        PrevioDeTerminal::Ninguno => {}
     }
     anadir_entre_comillas(&mut guion, "", &comilla_simple_bash(ejecutable), "");
     for argumento in argumentos {

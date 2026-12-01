@@ -128,12 +128,29 @@ function Get-CarpetaRelease {
 .DESCRIPTION
     --locked impide que cargo cambie el Cargo.lock: el paquete se construye
     exactamente con las dependencias auditadas. El perfil release del
-    workspace ya activa lto y strip.
+    workspace ya activa lto y strip. Las rutas de la carpeta de cargo, del
+    proyecto y de la compilacion se cambian por nombres genericos (opcion
+    --remap-path-prefix de rustc), para que el ejecutable no lleve las rutas
+    del equipo en que se compila. Van en CARGO_ENCODED_RUSTFLAGS, separadas por
+    el caracter 0x1f, porque admite rutas con espacios; si estaba fijada
+    RUSTFLAGS, cargo la ignora durante esta compilacion.
 #>
 function Invoke-Compilacion {
     $argumentos = @("build", "--release", "--locked", "-p", $PAQUETE, "-p", $PAQUETE_VIGILANTE,
         "--manifest-path", (Join-Path $raizProyecto "Cargo.toml"))
     if ($Objetivo -ne "") { $argumentos += @("--target", $Objetivo) }
+
+    $carpetaCargo = $env:CARGO_HOME
+    if ([string]::IsNullOrWhiteSpace($carpetaCargo)) { $carpetaCargo = Join-Path $env:USERPROFILE ".cargo" }
+    $carpetaTarget = $env:CARGO_TARGET_DIR
+    if ([string]::IsNullOrWhiteSpace($carpetaTarget)) { $carpetaTarget = Join-Path $raizProyecto "target" }
+    $remapeos = @(
+        "--remap-path-prefix=$raizProyecto=gestor-agentes",
+        "--remap-path-prefix=$carpetaTarget=target",
+        "--remap-path-prefix=$carpetaCargo=cargo"
+    )
+    $banderasAnteriores = $env:CARGO_ENCODED_RUSTFLAGS
+    $env:CARGO_ENCODED_RUSTFLAGS = $remapeos -join [char]0x1f
 
     # cargo escribe su progreso en la salida de errores. En Windows PowerShell 5.1,
     # si esa salida esta redirigida, cada linea llega como un error y, con
@@ -146,6 +163,7 @@ function Invoke-Compilacion {
         $codigo = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $preferenciaAnterior
+        $env:CARGO_ENCODED_RUSTFLAGS = $banderasAnteriores
     }
     if ($codigo -ne 0) { throw "La compilacion ha fallado (codigo $codigo)." }
 }

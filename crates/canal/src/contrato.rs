@@ -22,6 +22,11 @@ pub const VARIABLE_DEL_PROYECTO: &str = "GESTOR_PROYECTO";
 /// Guía que Programator publica en el canal al arrancar: no es la bandeja de nadie.
 pub const GUIA_DE_PROGRAMATOR: &str = "como-encargar-a-programator.md";
 
+/// Herramientas, en minúsculas, cuya instancia 1 nombra sus archivos sin número. Programator
+/// escribe su bandeja «programator.md» por el contrato de su propio proyecto (acuerdo con el
+/// proyecto Programator, 2026-11-22), así que no se le puede cambiar el nombre desde aquí.
+pub const HERRAMIENTAS_SIN_NUMERO_EN_SUS_ARCHIVOS: [&str; 1] = ["programator"];
+
 /// Archivos del canal que no son la bandeja de nadie, en minúsculas: el estado común y los que
 /// Programator reserva en su propio canal (src/protocolo/canal.rs del proyecto Programator).
 pub const ARCHIVOS_DEL_CANAL_QUE_NO_SON_BANDEJAS: [&str; 4] = [
@@ -51,6 +56,26 @@ pub const ARCHIVO_DE_RELEVO: &str = "vigilante.pid";
 /// Latido de la vigilancia, en la carpeta del recuerdo.
 pub const ARCHIVO_VIVO: &str = "vivo.json";
 
+/// Sesión del agente, en la carpeta del recuerdo: el proceso de su herramienta, que el vigilante
+/// anota al arrancar y no borra al terminar, para saber si la sesión sigue abierta aunque nadie
+/// vigile. Lleva las mismas claves que vivo.json, salvo el modo.
+pub const ARCHIVO_DE_SESION: &str = "sesion.json";
+
+/// Comienzos del nombre del proceso de la herramienta de cada agente, sin distinguir mayúsculas,
+/// según la herramienta de su identidad («Claude» en «Claude 2»). Vacío si no se conoce. Los de
+/// Claude Code, Codex CLI y Programator son los de sus ejecutables («claude», «codex»,
+/// «programator», con «.exe» en Windows); Gemini se abre con agy, el programa de Antigravity.
+#[must_use]
+pub fn programas_del_agente(herramienta: &str) -> &'static [&'static str] {
+    match herramienta.to_ascii_lowercase().as_str() {
+        "claude" => &["claude"],
+        "codex" => &["codex"],
+        "gemini" => &["agy", "antigravity"],
+        "programator" => &["programator"],
+        _ => &[],
+    }
+}
+
 /// Registro de los avisos, en la carpeta del recuerdo.
 pub const ARCHIVO_DE_AVISOS: &str = "avisos.log";
 
@@ -62,6 +87,10 @@ pub const ETIQUETA_DE_RESPUESTA: &str = "respuesta";
 
 /// Etiqueta de avisos.log para una mutación viva.
 pub const ETIQUETA_DE_MUTACION: &str = "mutacion";
+
+/// Etiqueta de avisos.log para un cambio de los ayudantes de «## Papeles», que solo se avisa al
+/// Jefe.
+pub const ETIQUETA_DE_EQUIPO: &str = "equipo";
 
 /// Separador de las etiquetas en una línea de avisos.log.
 pub const SEPARADOR_DE_ETIQUETAS: char = ',';
@@ -90,6 +119,10 @@ pub mod opciones_del_vigilante {
     pub const PERSISTENTE: &str = "--persistente";
     /// Anota la sesión de Codex y termina.
     pub const ANOTAR_HILO: &str = "--anotar-hilo";
+    /// Dice el Jefe, los ayudantes y el estado de su sesión, y termina.
+    pub const EQUIPO: &str = "--equipo";
+    /// Una pasada para el gancho Stop de Claude Code: si hay un cambio con etiqueta, pide seguir.
+    pub const GANCHO: &str = "--gancho";
     /// Terminal que abrió Codex.
     pub const DESDE_TERMINAL: &str = "--desde-terminal";
     /// Identidad del agente.

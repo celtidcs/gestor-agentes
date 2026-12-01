@@ -678,3 +678,26 @@ fn un_ajuste_de_cero_se_rechaza_y_dice_cual() {
         assert_eq!(carpeta.leer("ajustes.json"), json, "no se sobrescribe");
     }
 }
+
+/// Un perfil que no dice nada protege las tareas de fondo de Claude Code; uno que la quita la
+/// conserva quitada al guardarlo y volver a leerlo.
+#[test]
+fn la_proteccion_de_las_tareas_de_fondo_esta_puesta_por_defecto_y_se_puede_quitar(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let perfiles = cargar_version_actual(
+        r#"[{"Tipo":"Claude","Instancia":1},{"Tipo":"Claude","Instancia":2,"ProtegerTareasDeFondo":false}]"#,
+    )?;
+    assert!(perfiles[0].protege_tareas_de_fondo());
+    assert!(!perfiles[1].protege_tareas_de_fondo());
+
+    let quitada =
+        PerfilDeAgente::new(HerramientaDelPerfil::Claude, 3).con_tareas_de_fondo_protegidas(false);
+    let texto = serde_json::to_string(&quitada)?;
+    assert!(texto.contains("\"ProtegerTareasDeFondo\":false"), "{texto}");
+    let leido: PerfilDeAgente = serde_json::from_str(&texto)?;
+    assert!(!leido.protege_tareas_de_fondo());
+    // Sin fijarla no se escribe: los archivos de perfiles de antes no cambian al guardarlos.
+    let sin_fijar = serde_json::to_string(&PerfilDeAgente::new(HerramientaDelPerfil::Claude, 4))?;
+    assert!(!sin_fijar.contains("ProtegerTareasDeFondo"), "{sin_fijar}");
+    Ok(())
+}

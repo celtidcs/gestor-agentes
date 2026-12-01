@@ -16,6 +16,7 @@
 #   6. Los textos no hablan de la 2.x.
 #   7. Recompilar conserva datos/ byte a byte y regenera todo lo demás.
 #   8. Sin cargo, o sin acompañamientos, el guion falla con un mensaje claro.
+#   9. Los ejecutables no llevan rutas de este equipo (carpeta del proyecto y de cargo).
 #
 # Uso: ./prueba-portable.sh                      compila un paquete de prueba
 #      ./prueba-portable.sh --paquete <carpeta>  comprueba ese paquete sin
@@ -131,6 +132,16 @@ barreras_del_paquete() {
     sin_encontrar="$(ldd "$ruta/gestor-agentes" 2>&1 | grep 'not found')"
     [ -z "$sin_encontrar" ]
     anotar "ldd no da bibliotecas sin encontrar" $? "$sin_encontrar"
+
+    # Rutas del equipo: build-portable las cambia por nombres genéricos al compilar.
+    local ruta_del_equipo con_rutas=""
+    for archivo in "$ruta/gestor-agentes" "$ruta/gestor-vigilante"; do
+        for ruta_del_equipo in "$RAIZ" "${CARGO_HOME:-$HOME/.cargo}"; do
+            grep -qaF -- "$ruta_del_equipo" "$archivo" && con_rutas+="$(basename "$archivo"): $ruta_del_equipo; "
+        done
+    done
+    [ -z "$con_rutas" ]
+    anotar "los ejecutables no llevan rutas de este equipo" $? "$con_rutas"
 
     # Textos. La referencia puede citar la 2.x en su historia; el manual no.
     encontrados=""

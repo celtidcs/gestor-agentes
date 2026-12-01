@@ -125,16 +125,18 @@ impl IdentidadAgente {
         format!("{} {}", self.tipo.nombre(), self.instancia)
     }
 
-    /// Identificador en minúsculas usado en las rutas: «claude» para la primera instancia y
-    /// «claude2» para la segunda.
+    /// Identificador en minúsculas usado en las rutas: la herramienta y su número, como «claude1»
+    /// o «claude2» (ver `canal::identidad::Identidad::nombre_de_archivos`).
     #[must_use]
     pub fn identificador(&self) -> String {
-        let base = self.tipo.identificador_base();
-        if self.instancia == NonZeroU32::MIN {
-            base.to_owned()
-        } else {
-            format!("{base}{}", self.instancia)
-        }
+        format!("{}{}", self.tipo.identificador_base(), self.instancia)
+    }
+
+    /// Identificador de la instancia 1 antes de la 3.10.0, sin número («claude»), para migrar sus
+    /// archivos; nada para las demás instancias, que no cambian.
+    #[must_use]
+    pub fn identificador_anterior(&self) -> Option<&'static str> {
+        (self.instancia == NonZeroU32::MIN).then(|| self.tipo.identificador_base())
     }
 
     /// Ruta relativa de la bandeja de esta instancia, con barras normales.

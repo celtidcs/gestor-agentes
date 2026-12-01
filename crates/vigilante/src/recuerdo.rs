@@ -1,7 +1,8 @@
 //! Lo visto por el vigilante, en disco, en .gestor/<nombre>/vigilante/:
 //! - archivos.txt: una línea «<huella> <nombre>» por archivo vigilado;
 //! - encargos.txt: una huella por línea, la de cada encargo ya avisado;
-//! - mutaciones.txt: la huella de las mutaciones vivas avisadas, o vacío.
+//! - mutaciones.txt: la huella de las mutaciones vivas avisadas, o vacío;
+//! - equipo.txt: la huella de los ayudantes vistos por el Jefe, o vacío.
 //!
 //! Las huellas van en hexadecimal ([`canal::huella::en_hexadecimal`]). Un archivo que no se
 //! entiende se trata como si faltara: el vigilante vuelve a empezar con una primera pasada.
@@ -26,6 +27,8 @@ const ARCHIVOS: &str = "archivos.txt";
 const ENCARGOS: &str = "encargos.txt";
 /// Huella de las mutaciones vivas avisadas.
 const MUTACIONES: &str = "mutaciones.txt";
+/// Huella de los ayudantes vistos por el Jefe.
+const EQUIPO: &str = "equipo.txt";
 
 /// Carpeta del recuerdo de un agente.
 #[must_use]
@@ -50,14 +53,28 @@ pub fn leer(carpeta: &Path) -> Option<Visto> {
             .encargos
             .insert(u64::from_str_radix(linea.trim(), 16).ok()?);
     }
-    let mutaciones_txt = fs::read_to_string(carpeta.join(MUTACIONES)).unwrap_or_default();
-    let mutaciones = mutaciones_txt.trim();
-    visto.mutaciones = if mutaciones.is_empty() {
-        None
-    } else {
-        Some(u64::from_str_radix(mutaciones, 16).ok()?)
-    };
+    visto.mutaciones = huella_opcional(&carpeta.join(MUTACIONES))?;
+    visto.equipo = huella_opcional(&carpeta.join(EQUIPO))?;
     Some(visto)
+}
+
+/// Huella guardada sola en un archivo: `Some(None)` si falta o está vacío, `None` si no se
+/// entiende.
+fn huella_opcional(ruta: &Path) -> Option<Option<u64>> {
+    let texto = fs::read_to_string(ruta).unwrap_or_default();
+    let texto = texto.trim();
+    if texto.is_empty() {
+        Some(None)
+    } else {
+        u64::from_str_radix(texto, 16).ok().map(Some)
+    }
+}
+
+/// Texto de una huella opcional, para guardarla sola en un archivo.
+fn texto_de_huella(huella_guardada: Option<u64>) -> String {
+    huella_guardada
+        .map(|h| huella::en_hexadecimal(h) + "\n")
+        .unwrap_or_default()
 }
 
 /// Guarda lo visto. Escribe cada archivo entero de una vez. Los encargos conservan el orden en que
@@ -84,11 +101,8 @@ pub fn guardar(carpeta: &Path, visto: &Visto) -> io::Result<()> {
         .map(|h| format!("{}\n", huella::en_hexadecimal(*h)))
         .collect();
     fs::write(carpeta.join(ENCARGOS), encargos)?;
-    let mutaciones = visto
-        .mutaciones
-        .map(|h| huella::en_hexadecimal(h) + "\n")
-        .unwrap_or_default();
-    fs::write(carpeta.join(MUTACIONES), mutaciones)
+    fs::write(carpeta.join(MUTACIONES), texto_de_huella(visto.mutaciones))?;
+    fs::write(carpeta.join(EQUIPO), texto_de_huella(visto.equipo))
 }
 
 /// Los encargos que se guardan: los de `orden` (del más antiguo al más reciente) que siguen en

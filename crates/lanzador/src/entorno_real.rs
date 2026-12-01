@@ -52,6 +52,10 @@ impl EntornoDelSistema for EntornoReal {
         ruta.is_file()
     }
 
+    fn leer_texto(&self, ruta: &Path) -> Option<String> {
+        std::fs::read_to_string(ruta).ok()
+    }
+
     fn proyecto_de_agy(&self, carpeta_del_proyecto: &Path) -> crate::agy::ProyectoDeAgy {
         let Some(personal) = self.carpeta_personal() else {
             return crate::agy::ProyectoDeAgy::Ilegible;
@@ -73,6 +77,27 @@ impl EntornoDelSistema for EntornoReal {
             .filter_map(|ruta| std::fs::read_to_string(ruta).ok())
             .collect();
         crate::agy::buscar_proyecto(&textos, carpeta_del_proyecto)
+    }
+
+    fn ids_de_proyectos_agy(&self) -> Vec<String> {
+        let Some(personal) = self.carpeta_personal() else {
+            return Vec::new();
+        };
+        let carpeta = crate::agy::CARPETA_DE_PROYECTOS
+            .iter()
+            .fold(personal, |ruta, parte| ruta.join(parte));
+        let Ok(entradas) = std::fs::read_dir(carpeta) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = entradas
+            .filter_map(Result::ok)
+            .filter_map(|entrada| {
+                let nombre = entrada.file_name();
+                crate::agy::id_del_archivo(nombre.to_str()?).map(str::to_owned)
+            })
+            .collect();
+        ids.sort();
+        ids
     }
 }
 

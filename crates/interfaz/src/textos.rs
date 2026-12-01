@@ -9,6 +9,7 @@ use lanzador::ErrorDeLanzamiento;
 use nucleo::actualizaciones::Version;
 use nucleo::configuracion::ErrorDeConfiguracion;
 use nucleo::cuentas::AltaRechazada;
+use nucleo::cuentas_de_agentes::CarpetaPersonalIlegible;
 use nucleo::migracion_de_claude::{ErrorDeMigracion, MigracionHecha};
 
 use crate::perfiles::{CarpetaDelAgente, Disponibilidad, EstadoDelAgente};
@@ -25,6 +26,8 @@ pub fn version_visible(version: &str) -> String {
 /// Minutos de una hora y horas a partir de las cuales la antigüedad de un latido se dice en días:
 /// dos días en horas todavía se leen bien; más, no.
 const MINUTOS_POR_HORA: i64 = 60;
+/// Segundos de un minuto.
+const SEGUNDOS_POR_MINUTO: i64 = 60;
 const HORAS_ANTES_DE_DECIR_DIAS: i64 = 48;
 const HORAS_POR_DIA: i64 = 24;
 
@@ -49,14 +52,14 @@ pub fn antiguedad(minutos: i64) -> String {
 #[must_use]
 pub fn linea_del_equipo(
     resumen: &nucleo::proyecto::revision_del_canal::ResumenDelEquipo,
-    ahora: chrono::NaiveDateTime,
+    ahora: jiff::civil::DateTime,
 ) -> String {
     let mut partes = vec![match &resumen.jefe {
         Some(jefe) => format!("Jefe: {jefe}"),
         None => "Jefe sin asignar".to_owned(),
     }];
     for latido in &resumen.latidos {
-        let minutos = (ahora - latido.momento).num_minutes();
+        let minutos = ahora.duration_since(latido.momento).as_secs() / SEGUNDOS_POR_MINUTO;
         let vigilancia = resumen
             .vigilancia
             .iter()
@@ -177,6 +180,108 @@ pub const BOTON_EXAMINAR: &str = "Examinar";
 
 /// Botón que borra la ruta fijada para que el programa se busque solo.
 pub const BOTON_BUSQUEDA_AUTOMATICA: &str = "Búsqueda automática";
+
+/// Botón de cada agente que lo quita de la lista, tras confirmarlo.
+pub const BOTON_QUITAR_AGENTE: &str = "Quitar";
+
+/// Título del diálogo que confirma quitar un agente.
+pub const TITULO_QUITAR_AGENTE: &str = "Quitar agente de la lista";
+
+/// Pregunta antes de quitar el agente `nombre`. Si es el único de su herramienta, avisa de que no
+/// quedará ninguno para abrirla.
+#[must_use]
+pub fn confirmar_quitar_agente(nombre: &str, unico_de_su_herramienta: bool) -> String {
+    let aviso = if unico_de_su_herramienta {
+        "\n\nEs el único agente de su herramienta: después no podrás abrirla desde la aplicación \
+         hasta que añadas otra cuenta."
+    } else {
+        ""
+    };
+    format!(
+        "Se quitará {nombre} de la lista de agentes. Su carpeta y su cuenta no se tocan, y la \
+         búsqueda no lo volverá a añadir; si lo quieres de vuelta, añade su cuenta con el botón \
+         de su herramienta.{aviso}\n\n¿Quitarlo?"
+    )
+}
+
+/// Barra de estado tras quitar un agente.
+#[must_use]
+pub fn agente_quitado(nombre: &str) -> String {
+    format!("Agente quitado de la lista: {nombre}")
+}
+
+/// Barra de estado cuando no se ha podido guardar la lista de cuentas quitadas: el agente se ha
+/// quitado, pero la próxima búsqueda puede volver a añadirlo.
+#[must_use]
+pub fn descartadas_no_guardadas(error: &ErrorDeConfiguracion) -> String {
+    format!(
+        "Agente quitado, pero no se pudo guardar la lista de cuentas quitadas y la próxima búsqueda \
+         puede volver a añadirlo: {error}"
+    )
+}
+
+/// Aviso cuando no se quita un agente porque cuentas-descartadas.json no se pudo leer al
+/// arrancar: guardarlo borraría lo que el usuario tiene en ese archivo.
+pub const DESCARTADAS_ILEGIBLES_SIN_GUARDAR: &str = "No se puede quitar el agente porque \
+cuentas-descartadas.json no se pudo leer al arrancar. Corrígelo o bórralo con la aplicación \
+cerrada y vuelve a abrirla.";
+
+/// Título del diálogo que ofrece cerrar los vigilantes de una versión anterior.
+pub const TITULO_VIGILANTES_ANTERIORES: &str = "Vigilantes de una versión anterior";
+
+/// Pregunta antes de cerrar los vigilantes de una versión anterior del proyecto `proyecto`, con
+/// una línea por proceso: su número, desde cuándo y por qué es de antes.
+#[must_use]
+pub fn confirmar_cerrar_vigilantes(
+    proyecto: &str,
+    vigilantes: &[crate::trabajos::VigilanteAnterior],
+) -> String {
+    use nucleo::proyecto::vigilantes_anteriores::Anterioridad;
+    let lineas: Vec<String> = vigilantes
+        .iter()
+        .map(|vigilante| {
+            let motivo = match vigilante.motivo {
+                Anterioridad::Guion => "guion vigilar-canal de antes de la 3.6.0",
+                Anterioridad::CopiaAnterior => "gestor-vigilante de antes de la última copia",
+            };
+            format!(
+                "Proceso {} ({motivo}), en marcha desde {}",
+                vigilante.proceso.pid,
+                fecha_de_arranque(vigilante.proceso.arranque)
+            )
+        })
+        .collect();
+    format!(
+        "En {proyecto} siguen en marcha vigilantes de una versión anterior de Gestor Agentes. Los \
+         lanzó una sesión de agente abierta antes de actualizar, y no avisan bien de los encargos \
+         nuevos:\n\n{}\n\n¿Cerrarlos? Las sesiones de agente siguen abiertas; vuelve a abrirlas \
+         desde la aplicación para que usen el vigilante nuevo.",
+        lineas.join("\n")
+    )
+}
+
+/// Hora de arranque de un proceso, en segundos desde 1970, como fecha y hora UTC legibles.
+fn fecha_de_arranque(segundos: u64) -> String {
+    i64::try_from(segundos)
+        .ok()
+        .and_then(|segundos| jiff::Timestamp::from_second(segundos).ok())
+        .map_or_else(
+            || segundos.to_string(),
+            |momento| momento.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+        )
+}
+
+/// Barra de estado tras cerrar los vigilantes de una versión anterior.
+#[must_use]
+pub fn vigilantes_cerrados(cerrados: usize, fallidos: usize) -> String {
+    if fallidos == 0 {
+        return format!("Vigilantes de una versión anterior cerrados: {cerrados}");
+    }
+    format!(
+        "Vigilantes de una versión anterior cerrados: {cerrados}; no se pudieron cerrar {fallidos} \
+         (ya no estaban o el sistema no lo permitió)"
+    )
+}
 
 /// Botón que guarda las rutas y vuelve a buscar los agentes.
 pub const BOTON_GUARDAR_RUTAS: &str = "Guardar rutas";
@@ -348,6 +453,31 @@ pub fn cuentas_anadidas(cuantas: usize) -> String {
     } else {
         format!("Se han añadido {cuantas} cuentas de agente encontradas en este equipo.")
     }
+}
+
+/// Aviso de la barra de estado cuando la carpeta personal existe pero no se ha podido leer: las
+/// cuentas que se buscan por su nombre en ella no se han encontrado.
+#[must_use]
+pub fn carpeta_personal_ilegible(fallo: &CarpetaPersonalIlegible) -> String {
+    format!(
+        "No se ha podido leer la carpeta personal {} ({}), así que faltan las cuentas de agente que se buscan en ella",
+        fallo.carpeta.display(),
+        fallo.error
+    )
+}
+
+/// Línea del registro de la aplicación cuando la carpeta personal no se ha podido leer al buscar
+/// las cuentas: el momento, el origen y el fallo con su carpeta.
+#[must_use]
+pub fn registro_de_carpeta_personal_ilegible(
+    momento: &str,
+    fallo: &CarpetaPersonalIlegible,
+) -> String {
+    format!(
+        "{momento} {TITULO}, búsqueda de cuentas: no se puede leer la carpeta personal {}: {}",
+        fallo.carpeta.display(),
+        fallo.error
+    )
 }
 
 /// Barra de estado cuando no se pueden guardar los perfiles.

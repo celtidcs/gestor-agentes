@@ -659,3 +659,38 @@ fn desde_terminal_con_una_terminal_que_no_existe_no_vigila() {
     .unwrap();
     assert_eq!(salida.status.code(), Some(2));
 }
+
+/// --gancho no escribe nada la primera vez ni sin novedades; con un encargo nuevo
+/// escribe una sola línea con la decisión «block» del gancho Stop de Claude Code y el aviso, y el
+/// mismo encargo no vuelve a bloquear.
+#[test]
+fn el_gancho_pide_seguir_solo_con_un_encargo_nuevo() {
+    let proyecto = Proyecto::new();
+    let gancho = |proyecto: &Proyecto| {
+        let salida = orden(proyecto, &["--gancho"]).output().unwrap();
+        assert!(salida.status.success(), "{:?}", salida.status);
+        lineas(&salida.stdout)
+    };
+    assert!(gancho(&proyecto).is_empty());
+    assert!(gancho(&proyecto).is_empty());
+
+    proyecto.escribir(
+        ".gestor/canal/codex.md",
+        "# Bandeja\n\nPara Claude 2 — revisa \"esto\".\n",
+    );
+    let pide = gancho(&proyecto);
+    assert_eq!(pide.len(), 1, "{pide:?}");
+    assert!(
+        pide[0].starts_with("{\"decision\":\"block\",\"reason\":\"Hay novedades en el canal"),
+        "{pide:?}"
+    );
+    assert!(
+        pide[0].contains("\\nCANAL: ha cambiado .gestor/canal/codex.md [ENCARGO PARA Claude 2]\"}"),
+        "{pide:?}"
+    );
+    assert!(gancho(&proyecto).is_empty());
+
+    // Un cambio sin etiqueta no bloquea.
+    proyecto.escribir(".gestor/canal/codex.md", "# Bandeja\n\nNota suelta.\n");
+    assert!(gancho(&proyecto).is_empty());
+}

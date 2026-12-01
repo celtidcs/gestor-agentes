@@ -9,6 +9,7 @@ use canal::encargos::{self, Encargo};
 use canal::huella;
 use canal::identidad::Identidad;
 use canal::mutaciones;
+use canal::papeles;
 
 /// Archivo del canal con el estado común.
 pub const ESTADO: &str = contrato::ARCHIVO_ESTADO;
@@ -27,6 +28,9 @@ pub struct Visto {
     pub encargos: BTreeSet<u64>,
     /// Huella de las mutaciones vivas avisadas, o nada si no había.
     pub mutaciones: Option<u64>,
+    /// Huella de los ayudantes de «## Papeles» vistos por el Jefe, o nada si no es el Jefe o no
+    /// hay ninguno.
+    pub equipo: Option<u64>,
 }
 
 /// Un archivo que ha cambiado, con sus etiquetas.
@@ -38,13 +42,15 @@ pub struct Cambio {
     pub encargo: bool,
     /// Si trae mutaciones vivas nuevas o cambiadas.
     pub mutacion: bool,
+    /// Si cambia los ayudantes del agente, que es el Jefe.
+    pub equipo: bool,
 }
 
 impl Cambio {
     /// Si lleva alguna etiqueta.
     #[must_use]
     pub const fn etiquetado(&self) -> bool {
-        self.encargo || self.mutacion
+        self.encargo || self.mutacion || self.equipo
     }
 
     /// Si lo nuevo para el agente es la respuesta de Programator a un encargo suyo.
@@ -64,6 +70,9 @@ impl Cambio {
         }
         if self.mutacion {
             linea.push_str(" [MUTACION VIVA]");
+        }
+        if self.equipo {
+            linea.push_str(" [EQUIPO CAMBIADO: ejecuta --equipo]");
         }
         linea
     }
@@ -108,9 +117,36 @@ pub fn primera(archivos: &[(String, String)], identidad: &Identidad) -> Visto {
         );
         if nombre == ESTADO {
             visto.mutaciones = mutaciones::huella_de_las_vivas(texto);
+            visto.equipo = huella_del_equipo(texto, identidad);
         }
     }
     visto
+}
+
+/// Huella de los ayudantes vigentes de `estado` (identidad y fecha de cada uno) si `identidad` es
+/// el Jefe vigente; nada si no lo es o no hay ayudantes. Un agente lanzado de nuevo queda anotado
+/// en «## Papeles», así que la huella cambia y el Jefe se entera aunque nadie le escriba.
+#[must_use]
+pub fn huella_del_equipo(estado: &str, identidad: &Identidad) -> Option<u64> {
+    let equipo = papeles::equipo(estado);
+    let jefe = equipo
+        .jefe
+        .and_then(|jefe| Identidad::leer(&jefe.identidad).ok())?;
+    if jefe != *identidad || equipo.ayudantes.is_empty() {
+        return None;
+    }
+    let lista: String = equipo
+        .ayudantes
+        .iter()
+        .map(|ayudante| {
+            format!(
+                "{}|{}\n",
+                ayudante.identidad,
+                ayudante.fecha.as_deref().unwrap_or_default()
+            )
+        })
+        .collect();
+    Some(huella::de_texto(&lista))
 }
 
 /// Si el agente ya acusó el encargo en su bandeja `propia` (ver [`canal::acuses`]).
@@ -132,6 +168,7 @@ pub fn comparar(
         archivos: BTreeMap::new(),
         encargos: antes.encargos.clone(),
         mutaciones: antes.mutaciones,
+        equipo: antes.equipo,
     };
     let mut cambios = Vec::new();
     let mut ordenados: Vec<&(String, String)> = archivos.iter().collect();
@@ -149,15 +186,20 @@ pub fn comparar(
             }
         }
         let mut mutacion = false;
+        let mut equipo = false;
         if nombre == ESTADO {
             let vivas = mutaciones::huella_de_las_vivas(texto);
             mutacion = vivas.is_some() && vivas != antes.mutaciones;
             visto.mutaciones = vivas;
+            let ayudantes = huella_del_equipo(texto, identidad);
+            equipo = ayudantes.is_some() && ayudantes != antes.equipo;
+            visto.equipo = ayudantes;
         }
         cambios.push(Cambio {
             archivo: nombre.clone(),
             encargo,
             mutacion,
+            equipo,
         });
     }
     Resultado { cambios, visto }

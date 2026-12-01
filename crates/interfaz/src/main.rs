@@ -9,7 +9,9 @@ use std::process::ExitCode;
 use eframe::egui;
 use gestor_agentes::arranque;
 use gestor_agentes::aviso_de_version::{self, Avisar, AvisosAlArrancar, VERSION_INSTALADA};
+use gestor_agentes::falta_opengl;
 use gestor_agentes::icono;
+use gestor_agentes::inspeccion;
 use gestor_agentes::sistema::{MotorReal, ServiciosReales};
 use gestor_agentes::tema;
 use gestor_agentes::textos;
@@ -19,8 +21,18 @@ use lanzador::Sistema;
 use nucleo::configuracion::Configuracion;
 
 fn main() -> ExitCode {
+    // La inspección sale antes de crear la ventana: no abre ninguna ni toca la carpeta de datos.
+    let argumentos: Vec<String> = std::env::args().collect();
+    if inspeccion::pedida(&argumentos) {
+        std::process::exit(inspeccion::ejecutar(&argumentos));
+    }
     match abrir() {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error) if falta_opengl::es_falta_de_opengl(&error.to_string(), Sistema::actual()) => {
+            eprintln!("{}: {error}", textos::TITULO);
+            ofrecer_el_complemento_de_opengl();
+            ExitCode::FAILURE
+        }
         Err(error) => {
             // Sin consola en Windows, el error se enseña también en un diálogo del sistema.
             eprintln!("{}: {error}", textos::TITULO);
@@ -31,6 +43,30 @@ fn main() -> ExitCode {
                 .show();
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Explica que falta OpenGL 2.0 y, si el usuario quiere, abre la ficha del complemento en la
+/// Microsoft Store ([`falta_opengl`]). Si la tienda no se puede abrir, lo dice en otro diálogo.
+fn ofrecer_el_complemento_de_opengl() {
+    let respuesta = rfd::MessageDialog::new()
+        .set_title(textos::TITULO)
+        .set_description(falta_opengl::PREGUNTA)
+        .set_level(rfd::MessageLevel::Warning)
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show();
+    if respuesta != rfd::MessageDialogResult::Yes {
+        return;
+    }
+    if let Err(error) = std::process::Command::new(falta_opengl::PROGRAMA_QUE_ABRE_EL_ENLACE)
+        .arg(falta_opengl::ENLACE_DE_LA_TIENDA)
+        .spawn()
+    {
+        rfd::MessageDialog::new()
+            .set_title(textos::TITULO)
+            .set_description(format!("{}: {error}", falta_opengl::ENLACE_DE_LA_TIENDA))
+            .set_level(rfd::MessageLevel::Error)
+            .show();
     }
 }
 

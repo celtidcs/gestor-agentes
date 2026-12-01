@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use gestor_agentes::aplicacion::{Aplicacion, Dialogo, RespuestaDeDialogo};
 use gestor_agentes::perfiles::{CarpetaDelAgente, Disponibilidad, EstadoDelAgente};
-use gestor_agentes::trabajos::{self, Lanzamiento, ResultadoDeTrabajo, Trabajador, Trabajo};
+use gestor_agentes::trabajos::{
+    self, Lanzamiento, ResultadoDeTrabajo, Trabajador, Trabajo, VigilanteAnterior,
+};
 use lanzador::{
     AjusteDeEntorno, ErrorDeLanzamiento, Herramienta, PeticionDeLanzamiento, PlanDeLanzamiento,
 };
@@ -19,12 +21,13 @@ use nucleo::agentes::IdentidadAgente;
 use nucleo::configuracion::{
     ErrorDeConfiguracion, HerramientaDelPerfil, PerfilDeAgente, ProyectoRegistrado,
 };
-use nucleo::cuentas::{Cuenta, OrigenDeLaCuenta};
-use nucleo::cuentas_de_agentes::CuentaManual;
+use nucleo::cuentas::{Cuenta, CuentaDescartada, OrigenDeLaCuenta};
+use nucleo::cuentas_de_agentes::{CarpetaPersonalIlegible, CuentaManual, CuentasDelEquipo};
 use nucleo::migracion_de_claude::{ErrorDeMigracion, MigracionHecha, RutasDeLaMigracion};
 use nucleo::proyecto::estado::EstadoDelProyecto;
 use nucleo::proyecto::informe::{InformeDeInicializacion, TipoDeCambio};
 use nucleo::proyecto::papeles::Papel;
+use nucleo::proyecto::vigilantes_anteriores::{Anterioridad, ProcesoEnMarcha};
 
 const AHORA: &str = "2026-11-10T18:00:00.0000000+01:00";
 const RUTA_PERFILES: &str = "/datos/perfiles-agentes.json";
@@ -39,6 +42,10 @@ struct Disco {
     perfiles_guardados: Vec<Vec<PerfilDeAgente>>,
     guardar_falla: bool,
     guardar_perfiles_falla: bool,
+    /// Lista de cuentas quitadas que hay en datos/ al arrancar.
+    descartadas: Vec<CuentaDescartada>,
+    descartadas_guardadas: Vec<Vec<CuentaDescartada>>,
+    descartadas_ilegibles: bool,
 }
 
 struct ServiciosDeMentira(Rc<RefCell<Disco>>);
@@ -71,6 +78,26 @@ impl gestor_agentes::aplicacion::AlmacenDeConfiguracion for ServiciosDeMentira {
     }
     fn ruta_perfiles(&self) -> PathBuf {
         PathBuf::from(RUTA_PERFILES)
+    }
+    fn cuentas_descartadas(&self) -> Result<Vec<CuentaDescartada>, ErrorDeConfiguracion> {
+        let disco = self.0.borrow();
+        if disco.descartadas_ilegibles {
+            return Err(ErrorDeConfiguracion::FormatoInvalido {
+                ruta: PathBuf::from("/datos/cuentas-descartadas.json"),
+                motivo: String::from("no es JSON"),
+            });
+        }
+        Ok(disco.descartadas.clone())
+    }
+    fn guardar_cuentas_descartadas(
+        &self,
+        descartadas: &[CuentaDescartada],
+    ) -> Result<(), ErrorDeConfiguracion> {
+        self.0
+            .borrow_mut()
+            .descartadas_guardadas
+            .push(descartadas.to_vec());
+        Ok(())
     }
 }
 
@@ -149,6 +176,7 @@ fn detectado(aplicacion: &mut Aplicacion, disponibilidad: Vec<Disponibilidad>) {
         carpetas: Vec::new(),
         anadidos: 0,
         normalizados: 0,
+        carpeta_personal_ilegible: None,
     });
 }
 
@@ -243,6 +271,7 @@ fn unos_perfiles_danados_no_se_sobrescriben_al_buscar_agentes() {
         carpetas: Vec::new(),
         anadidos: 3,
         normalizados: 0,
+        carpeta_personal_ilegible: None,
     });
     assert!(disco.borrow().perfiles_guardados.is_empty());
     assert_eq!(
@@ -403,6 +432,7 @@ fn resultado_abierto(
         informe,
         tamano_instrucciones: None,
         lanzamiento,
+        vigilantes_anteriores: Vec::new(),
     }
 }
 
@@ -699,12 +729,18 @@ struct MotorDeMentira {
     instaladas: Vec<Herramienta>,
     /// Cuentas que «encuentra» la biblioteca, antes de añadir las manuales.
     cuentas: Vec<Cuenta>,
+    /// Fallo de la carpeta personal que «encuentra» la biblioteca.
+    carpeta_personal_ilegible: Option<CarpetaPersonalIlegible>,
     /// Lo que devuelve la migración del estado de Claude 1: nada, lo hecho o un error.
     migracion: Option<Result<bool, String>>,
     /// Carpetas que existen.
     carpetas: BTreeSet<PathBuf>,
     /// Sin carpeta personal conocida.
     sin_carpeta_personal: bool,
+    /// Vigilantes de una versión anterior que «encuentra» en cualquier proyecto.
+    anteriores: Vec<VigilanteAnterior>,
+    /// Procesos que se dejan cerrar; los demás fallan.
+    cerrables: Vec<u32>,
 }
 
 impl MotorDeMentira {
@@ -726,6 +762,7 @@ fn plan() -> PlanDeLanzamiento {
         variables: Vec::new(),
         carpeta: PathBuf::from("/p/uno"),
         carpetas_a_crear: Vec::new(),
+        archivos_a_escribir: Vec::new(),
     }
 }
 
@@ -816,7 +853,7 @@ impl gestor_agentes::trabajos::DiscoDelMotor for MotorDeMentira {
         &self,
         carpeta_personal: &Path,
         manuales: &[CuentaManual],
-    ) -> Vec<Cuenta> {
+    ) -> CuentasDelEquipo {
         self.anotar(format!("cuentas {}", carpeta_personal.display()));
         let mut cuentas = self.cuentas.clone();
         cuentas.extend(manuales.iter().map(|manual| Cuenta {
@@ -824,7 +861,24 @@ impl gestor_agentes::trabajos::DiscoDelMotor for MotorDeMentira {
             carpeta: manual.carpeta.clone(),
             origen: OrigenDeLaCuenta::Manual,
         }));
-        cuentas
+        CuentasDelEquipo {
+            cuentas,
+            carpeta_personal_ilegible: self.carpeta_personal_ilegible.clone(),
+        }
+    }
+    /// Los de [`Self::anteriores`], solo en el proyecto «/p/uno» de [`trabajo_abrir`]: así se ve
+    /// que se buscan en la carpeta del proyecto. No se anota, para no cambiar el orden de las
+    /// demás pruebas de apertura.
+    fn vigilantes_anteriores(&self, raiz: &Path) -> Vec<VigilanteAnterior> {
+        if raiz == Path::new("/p/uno") {
+            self.anteriores.clone()
+        } else {
+            Vec::new()
+        }
+    }
+    fn cerrar_vigilante(&self, vigilante: &VigilanteAnterior) -> bool {
+        self.anotar(format!("cerrar {}", vigilante.proceso.pid));
+        self.cerrables.contains(&vigilante.proceso.pid)
     }
     fn migrar_estado_de_claude(
         &self,
@@ -1113,6 +1167,7 @@ fn abierto_con_tamano(perfil: PerfilDeAgente, tamano: Option<u64>) -> ResultadoD
         informe: InformeDeInicializacion::new(),
         tamano_instrucciones: tamano,
         lanzamiento: Lanzamiento::Abierto,
+        vigilantes_anteriores: Vec::new(),
     }
 }
 
@@ -1218,7 +1273,8 @@ fn detectar_encarga_el_trabajo_con_los_perfiles_guardados() {
     assert_eq!(
         aplicacion.detectar(),
         Some(Trabajo::Detectar {
-            perfiles: perfiles()
+            perfiles: perfiles(),
+            descartadas: Vec::new(),
         })
     );
     assert!(aplicacion.ocupada());
@@ -1257,6 +1313,7 @@ fn un_perfil_normalizado_se_guarda_sin_anunciar_cuentas_nuevas() {
         carpetas: Vec::new(),
         anadidos: 0,
         normalizados: 1,
+        carpeta_personal_ilegible: None,
     });
     assert_eq!(disco.borrow().perfiles_guardados, [perfiles()]);
     assert_eq!(aplicacion.texto_de_estado(), antes);
@@ -1273,6 +1330,7 @@ fn las_cuentas_nuevas_se_guardan_y_se_dice_cuantas() {
         carpetas: Vec::new(),
         anadidos: 1,
         normalizados: 0,
+        carpeta_personal_ilegible: None,
     });
     assert_eq!(disco.borrow().perfiles_guardados, [con_cuenta]);
     assert_eq!(aplicacion.perfiles().len(), 4);
@@ -1300,6 +1358,7 @@ fn si_no_se_pueden_guardar_las_cuentas_se_usan_igual_y_se_dice() {
         carpetas: Vec::new(),
         anadidos: 1,
         normalizados: 0,
+        carpeta_personal_ilegible: None,
     });
     assert_eq!(aplicacion.perfiles().len(), 4);
     assert!(aplicacion
@@ -1364,7 +1423,8 @@ fn guardar_rutas_validas_las_guarda_y_vuelve_a_detectar() {
     assert_eq!(
         trabajo,
         Some(Trabajo::Detectar {
-            perfiles: guardado.clone()
+            perfiles: guardado.clone(),
+            descartadas: Vec::new(),
         })
     );
     assert_eq!(aplicacion.perfiles(), guardado.as_slice());
@@ -1386,6 +1446,7 @@ fn vaciar_una_ruta_guardada_vuelve_a_la_busqueda_automatica() {
         carpetas: Vec::new(),
         anadidos: 0,
         normalizados: 0,
+        carpeta_personal_ilegible: None,
     });
     assert_eq!(aplicacion.ruta_editada(0), "/opt/claude");
     aplicacion.busqueda_automatica(0);
@@ -1419,7 +1480,7 @@ fn el_ejecutable_elegido_rellena_la_ruta_sin_guardarla() {
 fn la_deteccion_anade_las_cuentas_y_calcula_la_disponibilidad() {
     let motor = MotorDeMentira {
         instaladas: vec![Herramienta::Claude],
-        // Claude 2 sin carpeta fijada es la cuenta por defecto, ~/.claude, que existe (AG1). Desde
+        // Claude 2 sin carpeta fijada es la cuenta por defecto, ~/.claude, que existe. Desde
         // la 3.9.0 la cuenta por defecto no añade un Claude 1: ya tiene perfil.
         carpetas: BTreeSet::from([Path::new(CASA).join(".claude")]),
         cuentas: vec![
@@ -1445,6 +1506,7 @@ fn la_deteccion_anade_las_cuentas_y_calcula_la_disponibilidad() {
     let resultado = trabajos::ejecutar(
         Trabajo::Detectar {
             perfiles: guardados,
+            descartadas: Vec::new(),
         },
         &motor,
     );
@@ -1513,6 +1575,7 @@ fn la_primera_cuenta_de_claude_sin_su_carpeta_falta_la_cuenta() {
     let ResultadoDeTrabajo::Detectado { disponibilidad, .. } = trabajos::ejecutar(
         Trabajo::Detectar {
             perfiles: vec![claude_uno],
+            descartadas: Vec::new(),
         },
         &motor,
     ) else {
@@ -1594,6 +1657,7 @@ fn sin_carpeta_personal_no_se_anaden_cuentas() {
     let resultado = trabajos::ejecutar(
         Trabajo::Detectar {
             perfiles: perfiles(),
+            descartadas: Vec::new(),
         },
         &motor,
     );
@@ -1624,6 +1688,7 @@ fn pedir_cuenta_encarga_el_alta_con_los_perfiles_guardados() {
         Some(Trabajo::DarDeAltaCuenta {
             herramienta: HerramientaDelPerfil::Claude,
             perfiles: perfiles(),
+            descartadas: Vec::new(),
         })
     );
     assert!(aplicacion.ocupada());
@@ -1641,6 +1706,7 @@ fn el_alta_de_cuenta_anade_el_perfil_con_su_carpeta_y_lo_cuenta_para_guardar() {
         Trabajo::DarDeAltaCuenta {
             herramienta: HerramientaDelPerfil::Claude,
             perfiles: perfiles(),
+            descartadas: Vec::new(),
         },
         &motor,
     );
@@ -1684,6 +1750,7 @@ fn sin_carpeta_personal_el_alta_se_rechaza_con_su_motivo() {
         Trabajo::DarDeAltaCuenta {
             herramienta: HerramientaDelPerfil::Claude,
             perfiles: perfiles(),
+            descartadas: Vec::new(),
         },
         &motor,
     );
@@ -1724,6 +1791,7 @@ fn la_deteccion_lee_la_version_de_programator_y_la_compara_con_la_publicada() {
     let resultado = trabajos::ejecutar(
         Trabajo::Detectar {
             perfiles: guardados,
+            descartadas: Vec::new(),
         },
         &motor,
     );
@@ -1758,4 +1826,470 @@ fn la_deteccion_lee_la_version_de_programator_y_la_compara_con_la_publicada() {
         Version::desde_etiqueta("0.13.0")
     );
     assert_eq!(aplicacion.version_mas_nueva(0), None);
+}
+
+/// Una carpeta personal ilegible viaja de la búsqueda al resultado de la detección y la barra de
+/// estado lo dice con la carpeta y el error, sin perder la detección.
+#[test]
+fn la_carpeta_personal_ilegible_se_ve_en_la_barra_de_estado() {
+    let fallo = CarpetaPersonalIlegible {
+        carpeta: Path::new(CASA).to_path_buf(),
+        error: String::from("Acceso denegado"),
+    };
+    let motor = MotorDeMentira {
+        carpeta_personal_ilegible: Some(fallo.clone()),
+        ..MotorDeMentira::default()
+    };
+    let resultado = trabajos::ejecutar(
+        Trabajo::Detectar {
+            perfiles: perfiles(),
+            descartadas: Vec::new(),
+        },
+        &motor,
+    );
+    let ResultadoDeTrabajo::Detectado {
+        carpeta_personal_ilegible,
+        ..
+    } = &resultado
+    else {
+        unreachable!("debía ser una detección")
+    };
+    assert_eq!(carpeta_personal_ilegible.as_ref(), Some(&fallo));
+
+    let (mut aplicacion, _) = montar_sin_detectar(vec![]);
+    aplicacion.terminar(resultado);
+    let estado = aplicacion.texto_de_estado();
+    assert!(
+        estado.contains("No se ha podido leer la carpeta personal"),
+        "{estado}"
+    );
+    assert!(
+        estado.contains(CASA) && estado.contains("Acceso denegado"),
+        "{estado}"
+    );
+}
+
+/// Cuenta de Claude Code descartada en la carpeta por defecto de la casa de mentira, que es la del
+/// perfil «Claude 2» de [`perfiles`], que no fija carpeta.
+fn claude_descartada() -> CuentaDescartada {
+    CuentaDescartada {
+        tipo: HerramientaDelPerfil::Claude,
+        carpeta: Path::new(CASA).join(".claude"),
+    }
+}
+
+#[test]
+fn quitar_un_agente_pide_confirmacion_y_al_aceptar_lo_quita_y_descarta_su_cuenta() {
+    let (mut aplicacion, disco) = montar(vec![]);
+
+    aplicacion.pedir_quitar_agente(0);
+    let Some(dialogo) = aplicacion.dialogo().cloned() else {
+        unreachable!("pide confirmación")
+    };
+    assert_eq!(
+        dialogo,
+        Dialogo::ConfirmarQuitarAgente {
+            nombre: String::from("Claude 2"),
+            unico_de_su_herramienta: true,
+        }
+    );
+    assert!(dialogo.pide_confirmacion());
+    assert!(dialogo.texto().contains("Claude 2"));
+    assert!(dialogo.texto().contains("único agente de su herramienta"));
+    assert!(!aplicacion.edicion_activa(), "con el diálogo abierto");
+
+    assert_eq!(aplicacion.cerrar_dialogo(RespuestaDeDialogo::Aceptar), None);
+
+    let nombres: Vec<String> = aplicacion
+        .perfiles()
+        .iter()
+        .map(PerfilDeAgente::nombre)
+        .collect();
+    assert_eq!(nombres, ["Gemini 1", "Programator 1"]);
+    // La disponibilidad sigue casada con cada perfil.
+    assert_eq!(
+        aplicacion.disponibilidad(0),
+        Some(&disponible("/bin/gemini"))
+    );
+    let disco = disco.borrow();
+    assert_eq!(
+        disco.perfiles_guardados.last().map(Vec::len),
+        Some(2),
+        "guarda los perfiles sin el quitado"
+    );
+    assert_eq!(
+        disco.descartadas_guardadas.last(),
+        Some(&vec![claude_descartada()])
+    );
+    assert_eq!(
+        aplicacion.texto_de_estado(),
+        "Agente quitado de la lista: Claude 2"
+    );
+}
+
+#[test]
+fn cancelar_no_quita_el_agente() {
+    let (mut aplicacion, disco) = montar(vec![]);
+    aplicacion.pedir_quitar_agente(1);
+    assert_eq!(
+        aplicacion.dialogo(),
+        Some(&Dialogo::ConfirmarQuitarAgente {
+            nombre: String::from("Gemini 1"),
+            unico_de_su_herramienta: true,
+        })
+    );
+    assert_eq!(
+        aplicacion.cerrar_dialogo(RespuestaDeDialogo::Cancelar),
+        None
+    );
+    assert_eq!(aplicacion.perfiles(), perfiles().as_slice());
+    assert!(disco.borrow().perfiles_guardados.is_empty());
+    assert!(disco.borrow().descartadas_guardadas.is_empty());
+}
+
+#[test]
+fn quitar_un_agente_que_no_es_el_unico_de_su_herramienta_no_avisa() {
+    let disco = Rc::new(RefCell::new(Disco::default()));
+    let mut aplicacion = Aplicacion::new(
+        Box::new(ServiciosDeMentira(Rc::clone(&disco))),
+        Ok(Vec::new()),
+        Ok(vec![
+            PerfilDeAgente::new(HerramientaDelPerfil::Codex, 1),
+            PerfilDeAgente::new(HerramientaDelPerfil::Codex, 2).con_directorio("~/.codex2"),
+        ]),
+    );
+    aplicacion.pedir_quitar_agente(1);
+    let Some(dialogo) = aplicacion.dialogo().cloned() else {
+        unreachable!("pide confirmación")
+    };
+    assert_eq!(
+        dialogo,
+        Dialogo::ConfirmarQuitarAgente {
+            nombre: String::from("Codex 2"),
+            unico_de_su_herramienta: false,
+        }
+    );
+    assert!(!dialogo.texto().contains("único agente de su herramienta"));
+}
+
+#[test]
+fn no_se_quita_un_agente_con_un_trabajo_en_curso_ni_fuera_de_la_lista() {
+    let (mut aplicacion, _) = montar(vec![]);
+    aplicacion.pedir_quitar_agente(7);
+    assert_eq!(aplicacion.dialogo(), None, "no hay agente en esa posición");
+    assert!(aplicacion.detectar().is_some());
+    aplicacion.pedir_quitar_agente(0);
+    assert_eq!(aplicacion.dialogo(), None, "con la búsqueda en curso");
+}
+
+#[test]
+fn la_busqueda_lleva_las_cuentas_quitadas() {
+    let (mut aplicacion, _) = montar(vec![]);
+    aplicacion.pedir_quitar_agente(0);
+    let _ = aplicacion.cerrar_dialogo(RespuestaDeDialogo::Aceptar);
+
+    assert_eq!(
+        aplicacion.detectar(),
+        Some(Trabajo::Detectar {
+            perfiles: vec![
+                PerfilDeAgente::new(HerramientaDelPerfil::Gemini, 1),
+                PerfilDeAgente::new(HerramientaDelPerfil::Programator, 1),
+            ],
+            descartadas: vec![claude_descartada()],
+        })
+    );
+}
+
+#[test]
+fn las_cuentas_quitadas_en_otra_sesion_se_leen_al_arrancar() {
+    let disco = Rc::new(RefCell::new(Disco {
+        descartadas: vec![claude_descartada()],
+        ..Disco::default()
+    }));
+    let mut aplicacion = Aplicacion::new(
+        Box::new(ServiciosDeMentira(Rc::clone(&disco))),
+        Ok(Vec::new()),
+        Ok(vec![PerfilDeAgente::new(HerramientaDelPerfil::Gemini, 1)]),
+    );
+    let Some(Trabajo::Detectar { descartadas, .. }) = aplicacion.detectar() else {
+        unreachable!("debía encargar la búsqueda")
+    };
+    assert_eq!(descartadas, [claude_descartada()]);
+}
+
+#[test]
+fn la_busqueda_no_vuelve_a_anadir_una_cuenta_quitada() {
+    let motor = MotorDeMentira {
+        cuentas: vec![Cuenta {
+            herramienta: nucleo::cuentas::Herramienta::ClaudeCode,
+            carpeta: Path::new(CASA).join(".claude"),
+            origen: OrigenDeLaCuenta::PorDefecto,
+        }],
+        ..MotorDeMentira::default()
+    };
+    let sin_claude = vec![PerfilDeAgente::new(HerramientaDelPerfil::Gemini, 1)];
+
+    let descartando = trabajos::ejecutar(
+        Trabajo::Detectar {
+            perfiles: sin_claude.clone(),
+            descartadas: vec![claude_descartada()],
+        },
+        &motor,
+    );
+    assert!(matches!(
+        descartando,
+        ResultadoDeTrabajo::Detectado { anadidos: 0, ref perfiles, .. } if perfiles.len() == 1
+    ));
+
+    let sin_descartar = trabajos::ejecutar(
+        Trabajo::Detectar {
+            perfiles: sin_claude,
+            descartadas: Vec::new(),
+        },
+        &motor,
+    );
+    assert!(matches!(
+        sin_descartar,
+        ResultadoDeTrabajo::Detectado { anadidos: 1, ref perfiles, .. } if perfiles.len() == 2
+    ));
+}
+
+#[test]
+fn una_cuenta_quitada_que_vuelve_a_tener_perfil_sale_de_la_lista_de_quitadas() {
+    let disco = Rc::new(RefCell::new(Disco {
+        descartadas: vec![claude_descartada()],
+        ..Disco::default()
+    }));
+    let mut aplicacion = Aplicacion::new(
+        Box::new(ServiciosDeMentira(Rc::clone(&disco))),
+        Ok(Vec::new()),
+        Ok(vec![PerfilDeAgente::new(HerramientaDelPerfil::Gemini, 1)]),
+    );
+    // Lo que devuelve el alta a mano de esa cuenta: un perfil de Claude en su carpeta.
+    aplicacion.terminar(ResultadoDeTrabajo::Detectado {
+        perfiles: vec![
+            PerfilDeAgente::new(HerramientaDelPerfil::Claude, 1),
+            PerfilDeAgente::new(HerramientaDelPerfil::Gemini, 1),
+        ],
+        disponibilidad: vec![disponible("/bin/claude"), disponible("/bin/gemini")],
+        carpetas: Vec::new(),
+        anadidos: 1,
+        normalizados: 0,
+        carpeta_personal_ilegible: None,
+    });
+    assert_eq!(
+        disco.borrow().descartadas_guardadas.last(),
+        Some(&Vec::new())
+    );
+    let Some(Trabajo::Detectar { descartadas, .. }) = aplicacion.detectar() else {
+        unreachable!("debía encargar la búsqueda")
+    };
+    assert!(descartadas.is_empty());
+}
+
+#[test]
+fn con_la_lista_de_quitadas_ilegible_no_se_quita_nada() {
+    let disco = Rc::new(RefCell::new(Disco {
+        descartadas_ilegibles: true,
+        ..Disco::default()
+    }));
+    let mut aplicacion = Aplicacion::new(
+        Box::new(ServiciosDeMentira(Rc::clone(&disco))),
+        Ok(Vec::new()),
+        Ok(perfiles()),
+    );
+    assert!(aplicacion
+        .texto_de_estado()
+        .contains("cuentas-descartadas.json"));
+    aplicacion.pedir_quitar_agente(0);
+    let _ = aplicacion.cerrar_dialogo(RespuestaDeDialogo::Aceptar);
+    assert_eq!(aplicacion.perfiles(), perfiles().as_slice());
+    assert!(matches!(
+        aplicacion.dialogo(),
+        Some(Dialogo::Informacion { texto, .. }) if texto.contains("cuentas-descartadas.json")
+    ));
+    assert!(disco.borrow().perfiles_guardados.is_empty());
+    assert!(disco.borrow().descartadas_guardadas.is_empty());
+}
+
+/// Un vigilante anterior de mentira, con su número de proceso.
+fn vigilante_anterior(pid: u32) -> VigilanteAnterior {
+    VigilanteAnterior {
+        proceso: ProcesoEnMarcha {
+            pid,
+            arranque: 1_000,
+            ejecutable: Some(PathBuf::from("/p/uno/.gestor/vigilante/gestor-vigilante")),
+            carpeta: None,
+            argumentos: Vec::new(),
+        },
+        motivo: Anterioridad::CopiaAnterior,
+    }
+}
+
+#[test]
+fn al_abrir_con_vigilantes_anteriores_se_ofrece_cerrarlos_y_al_aceptar_se_cierran() {
+    let (mut aplicacion, _) = montar(vec![proyecto("uno", "/p/uno")]);
+    let ResultadoDeTrabajo::Abierto {
+        nombre,
+        ruta,
+        perfil,
+        informe,
+        tamano_instrucciones,
+        lanzamiento,
+        ..
+    } = resultado_abierto(InformeDeInicializacion::new(), Lanzamiento::Abierto)
+    else {
+        unreachable!("es una apertura")
+    };
+    aplicacion.terminar(ResultadoDeTrabajo::Abierto {
+        nombre,
+        ruta,
+        perfil,
+        informe,
+        tamano_instrucciones,
+        lanzamiento,
+        vigilantes_anteriores: vec![vigilante_anterior(41), vigilante_anterior(42)],
+    });
+
+    let Some(dialogo) = aplicacion.dialogo().cloned() else {
+        unreachable!("ofrece cerrarlos")
+    };
+    assert!(dialogo.pide_confirmacion());
+    let texto = dialogo.texto();
+    assert!(texto.contains("uno"), "{texto}");
+    assert!(
+        texto.contains("Proceso 41") && texto.contains("Proceso 42"),
+        "{texto}"
+    );
+    assert_eq!(
+        aplicacion.cerrar_dialogo(RespuestaDeDialogo::Aceptar),
+        Some(Trabajo::CerrarVigilantes {
+            vigilantes: vec![vigilante_anterior(41), vigilante_anterior(42)],
+        })
+    );
+    aplicacion.terminar(ResultadoDeTrabajo::VigilantesCerrados {
+        cerrados: 1,
+        fallidos: 1,
+    });
+    assert!(
+        aplicacion.texto_de_estado().contains("cerrados: 1")
+            && aplicacion
+                .texto_de_estado()
+                .contains("no se pudieron cerrar 1"),
+        "{}",
+        aplicacion.texto_de_estado()
+    );
+}
+
+#[test]
+fn sin_vigilantes_anteriores_no_se_pregunta_y_si_se_cancela_no_se_cierra_nada() {
+    let (mut aplicacion, _) = montar(vec![proyecto("uno", "/p/uno")]);
+    aplicacion.terminar(resultado_abierto(
+        InformeDeInicializacion::new(),
+        Lanzamiento::Abierto,
+    ));
+    assert_eq!(aplicacion.dialogo(), None);
+
+    let ResultadoDeTrabajo::Abierto {
+        nombre,
+        ruta,
+        perfil,
+        informe,
+        tamano_instrucciones,
+        lanzamiento,
+        ..
+    } = resultado_abierto(InformeDeInicializacion::new(), Lanzamiento::Abierto)
+    else {
+        unreachable!("es una apertura")
+    };
+    aplicacion.terminar(ResultadoDeTrabajo::Abierto {
+        nombre,
+        ruta,
+        perfil,
+        informe,
+        tamano_instrucciones,
+        lanzamiento,
+        vigilantes_anteriores: vec![vigilante_anterior(41)],
+    });
+    assert_eq!(
+        aplicacion.cerrar_dialogo(RespuestaDeDialogo::Cancelar),
+        None
+    );
+    assert!(!aplicacion.ocupada());
+}
+
+#[test]
+fn el_trabajo_de_abrir_trae_los_vigilantes_anteriores_y_el_de_cerrar_cuenta_los_cerrados() {
+    let motor = MotorDeMentira {
+        anteriores: vec![vigilante_anterior(41), vigilante_anterior(42)],
+        cerrables: vec![42],
+        ..MotorDeMentira::default()
+    };
+    let ResultadoDeTrabajo::VigilantesCerrados { cerrados, fallidos } = trabajos::ejecutar(
+        Trabajo::CerrarVigilantes {
+            vigilantes: vec![vigilante_anterior(41), vigilante_anterior(42)],
+        },
+        &motor,
+    ) else {
+        unreachable!("debía cerrar")
+    };
+    assert_eq!((cerrados, fallidos), (1, 1));
+    assert!(motor.anotado().contains(&String::from("cerrar 41")));
+    assert!(motor.anotado().contains(&String::from("cerrar 42")));
+
+    let ResultadoDeTrabajo::Abierto {
+        vigilantes_anteriores,
+        ..
+    } = trabajos::ejecutar(trabajo_abrir(perfiles()[0].clone()), &motor)
+    else {
+        unreachable!("se esperaba Abierto")
+    };
+    assert_eq!(
+        vigilantes_anteriores,
+        [vigilante_anterior(41), vigilante_anterior(42)]
+    );
+}
+
+/// Hueco declarado en la 3.8.1: que la ventana entregue en cada fotograma los avisos del arranque.
+/// eframe llama a `Ventana::logic`, que solo llama a `Ventana::recoger`; aquí se llama a esta.
+#[test]
+fn la_ventana_entrega_los_avisos_del_arranque_al_recoger() {
+    use gestor_agentes::aviso_de_version::AvisosAlArrancar;
+    use gestor_agentes::ventana::Ventana;
+    use nucleo::actualizaciones::AvisoDeVersionNueva;
+    use std::sync::mpsc;
+
+    let (aplicacion, _) = montar(Vec::new());
+    let trabajador = Trabajador::arrancar(Box::new(MotorDeMentira::default()), Box::new(|| {}))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    let (a_la_version, de_version) = mpsc::channel();
+    let (a_programator, de_programator) = mpsc::channel();
+    let mut ventana = Ventana::new(aplicacion, trabajador, String::new()).con_avisos(
+        AvisosAlArrancar::desde_canales("3.1.0", de_version, de_programator),
+    );
+
+    ventana.recoger();
+    assert!(ventana.aplicacion().dialogo().is_none());
+
+    let enlace = "https://github.com/celtidcs/gestor-agentes/releases/tag/v3.2.0";
+    a_la_version
+        .send(AvisoDeVersionNueva {
+            version: "3.2.0".to_owned(),
+            enlace: enlace.to_owned(),
+        })
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    let publicada = Version::desde_etiqueta("v0.12.0").unwrap_or_else(|| unreachable!());
+    a_programator
+        .send(publicada)
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    ventana.recoger();
+    assert!(matches!(
+        ventana.aplicacion().dialogo(),
+        Some(Dialogo::Informacion { texto, .. })
+            if *texto == gestor_agentes::textos::actualizacion_disponible("3.2.0", "3.1.0", enlace)
+    ));
+    assert_eq!(
+        ventana.aplicacion().programator_publicado(),
+        Some(publicada)
+    );
 }

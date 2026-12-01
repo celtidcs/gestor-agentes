@@ -81,12 +81,17 @@ impl Identidad {
         self.instancia
     }
 
-    /// Nombre de sus archivos: la herramienta en minúsculas y el número si no es 1, como
-    /// «claude2» o «codex».
+    /// Nombre de sus archivos: la herramienta en minúsculas y su número, como «claude1» o
+    /// «codex2». Desde la 3.10.0 la instancia 1 también lleva número: una bandeja «claude.md» o
+    /// «gemini.md» es, en Windows, que no distingue mayúsculas, el CLAUDE.md o el GEMINI.md de la
+    /// carpeta para la herramienta que la lee. La excepción es Programator
+    /// ([`crate::contrato::HERRAMIENTAS_SIN_NUMERO_EN_SUS_ARCHIVOS`]).
     #[must_use]
     pub fn nombre_de_archivos(&self) -> String {
         let base = self.herramienta.to_ascii_lowercase();
-        if self.instancia == 1 {
+        let sin_numero = self.instancia == 1
+            && crate::contrato::HERRAMIENTAS_SIN_NUMERO_EN_SUS_ARCHIVOS.contains(&base.as_str());
+        if sin_numero {
             base
         } else {
             format!("{base}{}", self.instancia)

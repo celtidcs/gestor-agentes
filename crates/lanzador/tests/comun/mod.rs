@@ -10,7 +10,7 @@
     missing_docs
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,8 @@ use lanzador::{EntornoDelSistema, Herramienta, PeticionDeLanzamiento, PlanDeLanz
 #[derive(Debug, Default, Clone)]
 pub struct EntornoDeEnsayo {
     pub archivos: HashSet<PathBuf>,
+    /// Texto de los archivos que se leen, como los lanzadores .cmd de npm.
+    pub textos: HashMap<PathBuf, String>,
     pub path: Vec<PathBuf>,
     pub personal: Option<PathBuf>,
     pub datos_locales: Option<PathBuf>,
@@ -29,6 +31,8 @@ pub struct EntornoDeEnsayo {
     pub sin_proyecto_agy: bool,
     /// Los proyectos de agy no se pueden leer. Manda sobre `sin_proyecto_agy`.
     pub proyectos_agy_ilegibles: bool,
+    /// Id de los proyectos de agy por los nombres de sus archivos.
+    pub ids_agy: Vec<String>,
 }
 
 /// Id del proyecto de agy que da el doble para cualquier carpeta.
@@ -37,6 +41,14 @@ pub const PROYECTO_AGY: &str = "proyecto-demo";
 impl EntornoDeEnsayo {
     pub fn con_archivo(mut self, ruta: impl Into<PathBuf>) -> Self {
         self.archivos.insert(ruta.into());
+        self
+    }
+
+    /// Un archivo que existe y tiene este texto.
+    pub fn con_texto(mut self, ruta: impl Into<PathBuf>, texto: &str) -> Self {
+        let ruta = ruta.into();
+        self.archivos.insert(ruta.clone());
+        self.textos.insert(ruta, texto.to_owned());
         self
     }
 
@@ -60,6 +72,10 @@ impl EntornoDelSistema for EntornoDeEnsayo {
         })
     }
 
+    fn ids_de_proyectos_agy(&self) -> Vec<String> {
+        self.ids_agy.clone()
+    }
+
     fn proyecto_de_agy(&self, _carpeta: &Path) -> lanzador::agy::ProyectoDeAgy {
         if self.proyectos_agy_ilegibles {
             lanzador::agy::ProyectoDeAgy::Ilegible
@@ -80,6 +96,10 @@ impl EntornoDelSistema for EntornoDeEnsayo {
 
     fn existe(&self, ruta: &Path) -> bool {
         self.archivos.contains(ruta)
+    }
+
+    fn leer_texto(&self, ruta: &Path) -> Option<String> {
+        self.textos.get(ruta).cloned()
     }
 }
 
@@ -132,6 +152,7 @@ pub fn peticion(herramienta: Herramienta) -> PeticionDeLanzamiento {
         ejecutable: None,
         argumentos_extra: Vec::new(),
         mensaje_inicial: None,
+        proteger_tareas_de_fondo: false,
     }
 }
 

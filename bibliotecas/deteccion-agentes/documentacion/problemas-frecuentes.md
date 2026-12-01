@@ -4,6 +4,7 @@ Síntoma, causa y qué hacer. Las reglas exactas de búsqueda están en `guia-de
 
 ## No aparece ninguna cuenta
 
+- ¿Se puede leer la carpeta personal? Si existe y no se puede leer, no hay búsqueda por nombre. `buscar_cuentas_con_fallos` lo dice en `carpeta_personal_ilegible`; regístralo (N5.3).
 - ¿El programa ha encontrado la carpeta personal? Sin `USERPROFILE` (Windows) o `HOME` (los demás) no se busca nada (N4.1).
 - ¿La herramienta se ha usado alguna vez en este equipo? Hasta que crea su carpeta o su archivo de configuración no hay cuenta por defecto. El programa puede mostrar la herramienta con su cuenta por defecto si encuentra su ejecutable (guía, apartado 5, `Cuenta`).
 - ¿Las pruebas usan la carpeta personal real? Deben usar una temporal (guía, apartado 10).
@@ -47,8 +48,23 @@ Síntoma, causa y qué hacer. Las reglas exactas de búsqueda están en `guia-de
 - Casi siempre es por copiar con `git archive` en Windows con `core.autocrlf=true`, que convierte los finales de línea. Copia los bytes con `git cat-file blob vX.Y.Z:<ruta>` (N1.3).
 - Si alguien editó la copia, deshaz el cambio y anótalo como fallo o mejora en el registro común (N1.4).
 
+## El registro dice «no se puede leer la carpeta …»
+
+- Es el `Display` de `CarpetaIlegible`, que da `buscar_cuentas_con_fallos` desde la 0.3.0 (guía, apartado 5). La carpeta personal existe pero no se ha podido leer; detrás de los dos puntos va el error del sistema.
+- ¿Permisos? La cuenta con que corre el programa no puede listar su carpeta personal. Lo arregla quien administra el equipo, no el programa.
+- ¿`USERPROFILE` o `HOME` apuntan a un archivo y no a una carpeta? Corrige la variable (N4.1).
+- Las cuentas de la variable de entorno y la cuenta por defecto, si existen, siguen apareciendo: solo falta la búsqueda por nombre.
+- No se muestra a la persona como un error (N5.3).
+
+## Falla una prueba de la copia al actualizar a la 0.3.0
+
+- `la_documentacion_no_tiene_rastros_internos` (en `tests/`) o `la_biblioteca_no_contiene_datos_privados`: la copia no es idéntica a la etiqueta. Vuelve a copiarla (N1.3).
+- La prueba de `tests/` no aparece en la salida de `cargo test`: falta la carpeta `tests/` en la copia (N1.2).
+
 ## Error de compilación al actualizar a una versión nueva
 
+- A la 0.3.0 no debería haber ninguno: ninguna firma cambia.
+- `BusquedaDeCuentas` o `CarpetaIlegible` no implementan `Clone` ni `PartialEq`: un `.clone()` o un `assert_eq!` sobre ellos no compila. Usa sus campos (guía, apartado 5).
 - Una firma ha cambiado. Lee el historial de cambios del `README.md` y el apartado 11 de `guia-de-uso-para-agentes.md`, y compara tu módulo `cuentas_de_agentes` con el nuevo `examples/integracion_de_referencia.rs` (N11.3).
 
 ## Las pruebas del programa tocan el equipo real

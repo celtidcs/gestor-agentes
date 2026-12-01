@@ -1,4 +1,4 @@
-//! Barreras de las mutaciones vivas (criterio V2 de la 3.6.0), de las identidades y de las
+//! Barreras de las mutaciones vivas, de las identidades y de las
 //! huellas.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
@@ -57,7 +57,7 @@ fn identidad_con_y_sin_numero() {
     let codex = Identidad::leer("Codex").unwrap();
     assert_eq!(codex.instancia(), 1);
     assert_eq!(codex.to_string(), "Codex 1");
-    assert_eq!(codex.nombre_de_archivos(), "codex");
+    assert_eq!(codex.nombre_de_archivos(), "codex1");
     let claude = Identidad::leer(" Claude 2 ").unwrap();
     assert_eq!(claude.nombre_de_archivos(), "claude2");
     assert_eq!(claude.to_string(), "Claude 2");

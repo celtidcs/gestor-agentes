@@ -58,6 +58,7 @@ fn lanzar(raiz: &Path) -> Result<(), String> {
         ejecutable: Some(guion),
         argumentos_extra: Vec::new(),
         mensaje_inicial: None,
+        proteger_tareas_de_fondo: false,
     };
     match planificar(&peticion, Sistema::actual(), &EntornoReal) {
         Ok(plan) => ejecutar(&plan).map_err(|e| e.to_string()),

@@ -6,7 +6,8 @@
 //! Programator recibe la última publicada sea cual sea y que la consulta HTTPS usa el proxy que
 //! se le da. También que el tiempo de espera de ajustes.json llega a la consulta, que la
 //! identificación no válida se registra, qué dice cada línea del registro y que los avisos
-//! llegan a la aplicación con la versión instalada con que se compararon.
+//! llegan a la aplicación con la versión instalada con que se compararon, y que la consulta real
+//! se presenta como Gestor Agentes con la versión de esta compilación (N10, desde la 0.3.0).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
@@ -17,7 +18,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aviso_version_github::{
-    ConsultaDeVersion, FalloDeComprobacion, OrigenDeLasVersiones, ProgramaQueConsulta,
+    cabecera_de_usuario_para, ConsultaDeVersion, FalloDeComprobacion, OrigenDeLasVersiones,
+    ProgramaQueConsulta,
 };
 use gestor_agentes::aplicacion::{
     AlmacenDeConfiguracion, Aplicacion, Dialogo, DiscoDeInterfaz, InspectorDeProyecto,
@@ -554,6 +556,17 @@ impl AlmacenDeConfiguracion for ServiciosVacios {
     fn ruta_perfiles(&self) -> PathBuf {
         PathBuf::from("/datos/perfiles-agentes.json")
     }
+    fn cuentas_descartadas(
+        &self,
+    ) -> Result<Vec<nucleo::cuentas::CuentaDescartada>, ErrorDeConfiguracion> {
+        Ok(Vec::new())
+    }
+    fn guardar_cuentas_descartadas(
+        &self,
+        _: &[nucleo::cuentas::CuentaDescartada],
+    ) -> Result<(), ErrorDeConfiguracion> {
+        Ok(())
+    }
 }
 
 impl RelojDeInterfaz for ServiciosVacios {
@@ -695,4 +708,24 @@ fn sin_comprobaciones_no_se_espera_nada() {
     assert!(!avisos.esperando());
     avisos.entregar(&mut aplicacion);
     assert!(aplicacion.dialogo().is_none());
+}
+
+/// N10: la consulta real se presenta en la cabecera User-Agent como gestor-agentes con la versión
+/// de esta compilación, y no solo con el nombre de la biblioteca. Se comprueba sin red.
+#[test]
+fn la_consulta_real_se_presenta_como_gestor_agentes() {
+    let ajustes = actualizaciones::ajustes_de_version(REPOSITORIO_DE_VERSIONES_POR_DEFECTO, 5);
+    let origen = OrigenDeLasVersiones::desde_ajustes(&ajustes).expect("ajustes válidos");
+    let programa =
+        ProgramaQueConsulta::nuevo(NOMBRE_DEL_PROGRAMA, VERSION_INSTALADA).expect("nombre válido");
+
+    let cabecera = aviso_de_version::consulta_real(&origen).cabecera_de_usuario();
+
+    assert_eq!(cabecera, Some(cabecera_de_usuario_para(Some(&programa))));
+    assert!(
+        cabecera
+            .as_deref()
+            .is_some_and(|texto| texto.starts_with("gestor-agentes/")),
+        "{cabecera:?}"
+    );
 }

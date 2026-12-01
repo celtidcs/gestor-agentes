@@ -20,3 +20,4 @@ pub mod revision_del_canal;
 pub mod sistema_anterior;
 pub mod vigilancia;
 pub mod vigilante;
+pub mod vigilantes_anteriores;

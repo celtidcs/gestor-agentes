@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
-use chrono::NaiveDateTime;
+use jiff::civil::DateTime as NaiveDateTime;
 use nucleo::proyecto::vigilancia::{self, VigilanteAnotado};
 
 #[test]
@@ -30,7 +30,7 @@ fn el_ultimo_acuse_es_el_mas_reciente_legible() {
                    Texto que menciona RECIBIDO 2026-11-20 00:00:00 a mitad de línea\n";
     assert_eq!(
         vigilancia::ultimo_acuse(bandeja),
-        Some(NaiveDateTime::parse_from_str("2026-11-19 10:05:00", "%Y-%m-%d %H:%M:%S").unwrap())
+        Some(NaiveDateTime::strptime("%Y-%m-%d %H:%M:%S", "2026-11-19 10:05:00").unwrap())
     );
     assert_eq!(
         vigilancia::ultimo_acuse("LATIDO: 2026-11-19 10:00:00\n"),
@@ -39,12 +39,12 @@ fn el_ultimo_acuse_es_el_mas_reciente_legible() {
 }
 
 fn momento(texto: &str) -> NaiveDateTime {
-    NaiveDateTime::parse_from_str(texto, "%Y-%m-%d %H:%M:%S").unwrap()
+    NaiveDateTime::strptime("%Y-%m-%d %H:%M:%S", texto).unwrap()
 }
 
 #[test]
 fn un_acuse_con_solo_la_hora_toma_la_fecha_del_latido_anterior() {
-    // Así escriben el acuse los agentes en el canal (caso P1 de la verificación de Codex 1).
+    // Así escriben el acuse los agentes en el canal.
     let bandeja = "LATIDO: 2026-11-19 22:13:20\n\
                    RECIBIDO 22:13:20: encargo viejo\n\
                    \n\

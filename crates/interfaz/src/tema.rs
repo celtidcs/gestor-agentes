@@ -111,5 +111,5 @@ pub const RADIO_DE_BOTON: u8 = 6;
 pub const AUMENTO_DEL_TITULO: f32 = 2.0;
 /// Columnas de botones de cada fila de la tabla de proyectos: abrir y quitar van en una.
 pub const COLUMNAS_DE_ACCION_DE_PROYECTOS: usize = 1;
-/// Columnas de botones de cada fila de la tabla de agentes: examinar y buscar.
-pub const COLUMNAS_DE_ACCION_DE_AGENTES: usize = 2;
+/// Columnas de botones de cada fila de la tabla de agentes: examinar, buscar y quitar.
+pub const COLUMNAS_DE_ACCION_DE_AGENTES: usize = 3;

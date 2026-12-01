@@ -5,11 +5,17 @@
 //! posterior al del encargo, una línea con esa etiqueta y la palabra «recibido» en cualquier forma
 //! de mayúsculas («RECIBIDO 14:48:22: … PING-1», «PING-1 recibido 13:27:10»). Así un vigilante que
 //! arranca tarde no repite un aviso que el agente ya atendió (caso del 2026-11-22 a las 14:48).
+//!
+//! El cierre se anota igual con la palabra «hecho» («HECHO 15:02:10: PING-1»): un encargo cerrado
+//! ya no ocupa al ayudante, y --equipo avisa al Jefe del ayudante que se queda sin trabajo.
 
 use crate::encargos;
 
 /// Palabra del acuse, en minúsculas.
 const PALABRA_DE_ACUSE: &str = "recibido";
+
+/// Palabra del cierre, en minúsculas.
+const PALABRA_DE_CIERRE: &str = "hecho";
 
 /// Largo mínimo de una etiqueta: «M1» o «T4» son demasiado comunes para fiarse.
 const LARGO_MINIMO_DE_ETIQUETA: usize = 3;
@@ -33,6 +39,25 @@ pub fn etiqueta(primera_linea: &str) -> Option<String> {
 /// Si la bandeja `propia` acusa el encargo `etiqueta`, cuyo latido es `latido_del_encargo`.
 #[must_use]
 pub fn acusado(etiqueta: &str, latido_del_encargo: Option<&str>, propia: &str) -> bool {
+    anotado_con(PALABRA_DE_ACUSE, Some(etiqueta), latido_del_encargo, propia)
+}
+
+/// Si la bandeja `propia` cierra el encargo: con su `etiqueta`, una línea con ella y «hecho»; sin
+/// etiqueta, una línea que empiece por «hecho» y no nombre ninguna etiqueta. En los dos casos, en una intervención con un
+/// LATIDO igual o posterior a `latido_del_encargo`.
+#[must_use]
+pub fn cerrado(etiqueta: Option<&str>, latido_del_encargo: Option<&str>, propia: &str) -> bool {
+    anotado_con(PALABRA_DE_CIERRE, etiqueta, latido_del_encargo, propia)
+}
+
+/// Si `propia` tiene, a tiempo, una línea con `palabra` y la `etiqueta` (sin etiqueta, una línea
+/// que empiece por `palabra`).
+fn anotado_con(
+    palabra: &str,
+    etiqueta: Option<&str>,
+    latido_del_encargo: Option<&str>,
+    propia: &str,
+) -> bool {
     let desde = latido_del_encargo.map(normalizar);
     let mut latido_actual: Option<String> = None;
     for linea in propia.lines() {
@@ -45,10 +70,17 @@ pub fn acusado(etiqueta: &str, latido_del_encargo: Option<&str>, propia: &str) -
             (Some(desde), Some(actual)) => actual >= desde,
             (Some(_), None) => false,
         };
-        if a_tiempo
-            && linea.to_lowercase().contains(PALABRA_DE_ACUSE)
-            && palabras(linea).any(|palabra| palabra == etiqueta)
-        {
+        let minusculas = linea.to_lowercase();
+        let la_lleva = match etiqueta {
+            Some(etiqueta) => {
+                minusculas.contains(palabra) && palabras(linea).any(|otra| otra == etiqueta)
+            }
+            // Sin etiqueta, solo lo cierra un HECHO sin etiqueta: el de otro encargo no vale.
+            None => {
+                minusculas.trim_start().starts_with(palabra) && !palabras(linea).any(es_etiqueta)
+            }
+        };
+        if a_tiempo && la_lleva {
             return true;
         }
     }

@@ -2,7 +2,7 @@
 //!
 //! Uso:
 //! ```text
-//! gestor-vigilante (--una-vez | --hasta-cambio | --persistente --entrega codex)
+//! gestor-vigilante (--una-vez | --hasta-cambio | --persistente --entrega codex | --equipo)
 //!                  [--agente "Claude 2"] [--vida-segundos N]
 //! ```
 //! Las opciones de la segunda línea de abajo las pone el propio vigilante al quedarse en segundo
@@ -36,6 +36,11 @@ pub enum Modo {
     /// Anota la sesión de Codex (CODEX_THREAD_ID) para el vigilante que lanzó Gestor Agentes desde
     /// la terminal, y termina.
     AnotarHilo,
+    /// Dice quién es el Jefe, quiénes son los ayudantes y el estado de su sesión, y termina.
+    Equipo,
+    /// Una pasada para el gancho Stop de Claude Code: con un cambio con etiqueta escribe la
+    /// decisión de no terminar el turno, y si no, nada.
+    Gancho,
 }
 
 /// Cómo se entrega un aviso en modo persistente.
@@ -134,7 +139,7 @@ pub fn interpretar(argumentos: &[String]) -> Result<Opciones, OpcionesInvalidas>
 }
 
 /// Los modos, para los mensajes de error.
-const MODOS: &str = "--una-vez, --hasta-cambio, --persistente o --anotar-hilo";
+const MODOS: &str = "--una-vez, --hasta-cambio, --persistente, --anotar-hilo, --equipo o --gancho";
 
 /// El modo que pide un argumento, si es uno de los modos.
 fn modo_de(argumento: &str) -> Option<Modo> {
@@ -143,6 +148,8 @@ fn modo_de(argumento: &str) -> Option<Modo> {
         op::HASTA_CAMBIO => Some(Modo::HastaCambio),
         op::PERSISTENTE => Some(Modo::Persistente),
         op::ANOTAR_HILO => Some(Modo::AnotarHilo),
+        op::EQUIPO => Some(Modo::Equipo),
+        op::GANCHO => Some(Modo::Gancho),
         _ => None,
     }
 }

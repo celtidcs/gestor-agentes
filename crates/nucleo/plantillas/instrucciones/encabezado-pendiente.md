@@ -1,6 +1,3 @@
-## Instrucciones anteriores pendientes de consolidar
+## Instrucciones anteriores del proyecto
 
-Gestor Agentes reunió aquí el {{FECHA}} el texto que este proyecto tenía en sus archivos de instrucciones anteriores (CLAUDE.md, AGENTS.md y GEMINI.md) y que no era de Gestor Agentes, sin los párrafos que se repetían entre ellos.
-
-- Copia exacta de CLAUDE.md y AGENTS.md: `.gestor/respaldos/`. GEMINI.md, si lo había: `.gestor/archivo/sistema-anterior/`.
-- El primer agente que arranque consolida este bloque antes de cualquier otro trabajo, como indica el apartado «Bloque pendiente de consolidar» de AGENTS.md, y después lo borra junto con sus marcas.
+Texto propio que este proyecto tenía en sus archivos de instrucciones anteriores (CLAUDE.md, AGENTS.md y GEMINI.md), reunido aquí por Gestor Agentes el {{FECHA}} sin lo que era de la aplicación. Obliga igual que el resto de este archivo. La copia exacta de CLAUDE.md y AGENTS.md está en `.gestor/respaldos/`; la de GEMINI.md, si lo había, en `.gestor/archivo/sistema-anterior/`.

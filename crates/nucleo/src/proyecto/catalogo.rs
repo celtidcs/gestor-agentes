@@ -119,6 +119,7 @@ pub fn textos_de_la_aplicacion(
     TextosDeLaAplicacion {
         plantillas_completas,
         textos_sueltos: plantillas::textos_anteriores_de_la_aplicacion(),
+        huellas: plantillas::huellas_de_parrafos_anteriores(),
     }
 }
 

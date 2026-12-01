@@ -25,8 +25,9 @@ pub enum ProyectoDeAgy {
     Encontrado(String),
     /// Los proyectos se leen y ninguno tiene la carpeta: agy puede crearlo con `--new-project`.
     Falta,
-    /// No se entiende ningún proyecto (no hay, o su formato ha cambiado). Crear uno en cada
-    /// lanzamiento llenaría agy de proyectos repetidos, así que no se abre.
+    /// No se entiende ningún proyecto (no hay, o su formato ha cambiado): se abre con
+    /// `--new-project` y se anotan los que había, para adoptar en la apertura siguiente el único
+    /// nuevo.
     Ilegible,
 }
 
@@ -140,4 +141,104 @@ fn tiene_letra_de_unidad(ruta: &str) -> bool {
         (caracteres.next(), caracteres.next()),
         (Some(letra), Some(':')) if letra.is_ascii_alphabetic()
     )
+}
+
+/// Archivo de la carpeta del agente donde se anotan los proyectos de agy que había al abrirlo con
+/// `--new-project` sin entender sus proyectos.
+pub const ARCHIVO_DE_PROYECTOS_ANTERIORES: &str = "agy-proyectos-antes.txt";
+/// Archivo de la carpeta del agente con el id del proyecto de agy que se le adoptó.
+pub const ARCHIVO_DEL_PROYECTO_ADOPTADO: &str = "agy-proyecto.txt";
+/// Lo que la terminal enseña antes de abrir agy cuando han aparecido varios proyectos y no se sabe
+/// cuál es el de la carpeta.
+pub const AVISO_DE_VARIOS_PROYECTOS: &str = "Gestor Agentes: desde el último lanzamiento han \
+aparecido varios proyectos de agy y no se sabe cuál es el de esta carpeta, así que agy se abre \
+con un proyecto nuevo. Si sabes cuál es, escribe su id en el archivo agy-proyecto.txt de la \
+carpeta de este agente, dentro de .gestor.";
+/// Extensión de los archivos de proyecto de agy: ~/.gemini/config/projects/<project_id>.json,
+/// según https://antigravity.google/docs/cli/conversations/ (consultada el 2026-12-01).
+pub const EXTENSION_DE_PROYECTO: &str = "json";
+
+/// Cómo se abre agy cuando no se entiende el contenido de ningún proyecto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecisionSinFormato {
+    /// Se abre con `--project <id>`. Si `adoptado`, el id se guarda como el de esta carpeta.
+    Usar {
+        /// Id del proyecto.
+        id: String,
+        /// Si es la primera vez y hay que guardarlo.
+        adoptado: bool,
+    },
+    /// Se abre con `--new-project` y se anotan los id que hay, para reconocer el nuevo en el
+    /// siguiente lanzamiento. Si `varios_nuevos`, no se pudo saber cuál era el de esta carpeta.
+    Nuevo {
+        /// Id que hay ahora.
+        anotar: Vec<String>,
+        /// Si aparecieron dos o más proyectos desde la anotación anterior.
+        varios_nuevos: bool,
+    },
+}
+
+/// Decide cómo abrir agy sin entender sus proyectos, solo por sus nombres de archivo (`ids`): el
+/// id guardado si su archivo sigue; si no hay id guardado, el único proyecto aparecido desde la
+/// anotación anterior (`antes`); y si no hay ninguno o hay varios, uno nuevo. Nunca adivina entre
+/// varios. Si el proyecto guardado ya no existe, la anotación anterior no vale (otros proyectos
+/// pueden haber aparecido desde entonces) y se empieza de nuevo.
+#[must_use]
+pub fn decidir_sin_formato(
+    ids: &[String],
+    guardado: Option<&str>,
+    antes: Option<&[String]>,
+) -> DecisionSinFormato {
+    if let Some(id) = guardado {
+        if ids.iter().any(|actual| actual == id) {
+            return DecisionSinFormato::Usar {
+                id: id.to_owned(),
+                adoptado: false,
+            };
+        }
+        return DecisionSinFormato::Nuevo {
+            anotar: ids.to_vec(),
+            varios_nuevos: false,
+        };
+    }
+    let nuevos: Vec<&String> = antes
+        .map(|antes| ids.iter().filter(|id| !antes.contains(id)).collect())
+        .unwrap_or_default();
+    match nuevos.as_slice() {
+        [unico] => DecisionSinFormato::Usar {
+            id: (*unico).clone(),
+            adoptado: true,
+        },
+        varios => DecisionSinFormato::Nuevo {
+            anotar: ids.to_vec(),
+            varios_nuevos: varios.len() > 1,
+        },
+    }
+}
+
+/// Id de un proyecto por el nombre de su archivo: sin la extensión `.json`. Nada si es otro
+/// archivo.
+#[must_use]
+pub fn id_del_archivo(nombre: &str) -> Option<&str> {
+    nombre
+        .strip_suffix(EXTENSION_DE_PROYECTO)
+        .and_then(|resto| resto.strip_suffix('.'))
+        .filter(|id| !id.is_empty())
+}
+
+/// Texto de una anotación de id, uno por línea.
+#[must_use]
+pub fn texto_de_ids(ids: &[String]) -> String {
+    ids.iter().map(|id| format!("{id}\n")).collect()
+}
+
+/// Id de una anotación: una por línea, sin espacios y sin líneas vacías.
+#[must_use]
+pub fn ids_del_texto(texto: &str) -> Vec<String> {
+    texto
+        .lines()
+        .map(str::trim)
+        .filter(|linea| !linea.is_empty())
+        .map(str::to_owned)
+        .collect()
 }

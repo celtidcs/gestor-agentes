@@ -18,7 +18,7 @@ use canal::identidad::Identidad;
 
 use crate::opciones::{Modo, ProcesoMarcado};
 
-pub use canal::contrato::{ARCHIVO_DE_AVISOS, ARCHIVO_DE_RELEVO, ARCHIVO_VIVO};
+pub use canal::contrato::{ARCHIVO_DE_AVISOS, ARCHIVO_DE_RELEVO, ARCHIVO_DE_SESION, ARCHIVO_VIVO};
 
 /// Segundos desde 1970 en este momento, o 0 si el reloj del sistema está antes de 1970.
 #[must_use]
@@ -59,6 +59,8 @@ const fn nombre_del_modo(modo: Modo) -> &'static str {
         Modo::HastaCambio => "hasta-cambio",
         Modo::Persistente => "persistente",
         Modo::AnotarHilo => "anotar-hilo",
+        Modo::Equipo => "equipo",
+        Modo::Gancho => "gancho",
     }
 }
 
@@ -82,6 +84,51 @@ pub fn texto_vivo(
         nombre_del_modo(modo),
         claves_de_vivo::DESDE,
     )
+}
+
+/// Texto de sesion.json: el proceso de la herramienta del agente y desde cuándo se sabe.
+#[must_use]
+pub fn texto_de_sesion(identidad: &Identidad, proceso: ProcesoMarcado, desde: u64) -> String {
+    format!(
+        "{{\"{}\":\"{identidad}\",\"{}\":{},\"{}\":{},\"{}\":{desde}}}\n",
+        claves_de_vivo::IDENTIDAD,
+        claves_de_vivo::PID,
+        proceso.pid,
+        claves_de_vivo::ARRANQUE,
+        proceso.arranque,
+        claves_de_vivo::DESDE,
+    )
+}
+
+/// Escribe sesion.json.
+///
+/// # Errors
+///
+/// El error de disco.
+pub fn escribir_sesion(carpeta: &Path, texto: &str) -> io::Result<()> {
+    fs::create_dir_all(carpeta)?;
+    fs::write(carpeta.join(ARCHIVO_DE_SESION), texto)
+}
+
+/// El proceso anotado en un vivo.json o un sesion.json (sus claves pid y arranque), o nada si el
+/// texto no los tiene.
+#[must_use]
+pub fn proceso_anotado(texto: &str) -> Option<ProcesoMarcado> {
+    Some(ProcesoMarcado {
+        pid: u32::try_from(numero_de(texto, claves_de_vivo::PID)?).ok()?,
+        arranque: numero_de(texto, claves_de_vivo::ARRANQUE)?,
+    })
+}
+
+/// El número que sigue a la clave en un objeto JSON plano, como los que escribe el vigilante.
+fn numero_de(texto: &str, clave: &str) -> Option<u64> {
+    let (_, resto) = texto.split_once(&format!("\"{clave}\":"))?;
+    let cifras: String = resto
+        .trim_start()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    cifras.parse().ok()
 }
 
 /// Escribe vivo.json.

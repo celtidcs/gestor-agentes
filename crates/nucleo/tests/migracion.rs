@@ -11,7 +11,7 @@
 
 use nucleo::instrucciones::marcas;
 use nucleo::instrucciones::migracion::{
-    self, Archivado, ArchivoAnterior, TextoPropio, TextosDeLaAplicacion,
+    self, Archivado, ArchivoAnterior, HuellasDeParrafos, TextoPropio, TextosDeLaAplicacion,
 };
 use nucleo::instrucciones::sustitucion::{self, Sustitucion};
 use nucleo::instrucciones::{formato, huella};
@@ -27,6 +27,83 @@ fn region(id: &str, contenido: &str) -> String {
 
 fn conocidos() -> TextosDeLaAplicacion {
     catalogo::textos_de_la_aplicacion(None)
+}
+
+/// Párrafos de un texto como los agrupa la migración: separados por líneas en blanco, sin
+/// espacios finales y normalizados para comparar.
+fn parrafos_de(texto: &str) -> Vec<String> {
+    let lineas: Vec<&str> = texto.split('\n').collect();
+    lineas
+        .split(|linea| linea.trim().is_empty())
+        .filter(|grupo| !grupo.is_empty())
+        .map(|grupo| {
+            let unido: Vec<&str> = grupo.iter().map(|linea| linea.trim_end()).collect();
+            formato::normalizar_para_comparar(&unido.join("\n"))
+        })
+        .collect()
+}
+
+/// La línea que hay que añadir a la lista de huellas para que reconozca `parrafo`: la de su
+/// prefijo si lleva un marcador {{...}} y la del párrafo completo si no.
+fn linea_que_falta(parrafo: &str) -> String {
+    match parrafo.split_once("{{") {
+        Some((prefijo, _)) => format!("p {} {}", prefijo.len(), huella::calcular(prefijo)),
+        None => format!("c {}", huella::calcular(parrafo)),
+    }
+}
+
+/// La lista de huellas reconoce cada párrafo de las plantillas de instrucciones vigentes, así que
+/// su normalización es la misma que la de la migración. Si se cambia una plantilla, la prueba
+/// dice qué línea falta en la lista.
+#[test]
+fn las_huellas_reconocen_las_plantillas_vigentes() {
+    let huellas = plantillas::huellas_de_parrafos_anteriores();
+    assert!(huellas.completas.len() > 100, "{}", huellas.completas.len());
+    for plantilla in [
+        plantillas::cabecera(),
+        plantillas::nucleo_comun(),
+        plantillas::encabezado_entorno(),
+        plantillas::encabezado_pendiente(),
+        plantillas::aviso_archivados(),
+        plantillas::puntero_claude(),
+    ] {
+        for parrafo in parrafos_de(&plantilla) {
+            let con_marcador = parrafo.replace("{{FECHA}}", "2026-11-30");
+            assert!(
+                huellas.reconoce(&con_marcador),
+                "sin huella: {parrafo:?}; añade a crates/nucleo/plantillas/legado/huellas-de-parrafos.txt la línea «{}»",
+                linea_que_falta(&parrafo)
+            );
+        }
+    }
+}
+
+/// Un párrafo se reconoce por su huella completa o por la de un prefijo; un párrafo del
+/// proyecto no.
+#[test]
+fn las_huellas_reconocen_parrafos_completos_y_prefijos() {
+    let huellas = HuellasDeParrafos::leer(&format!(
+        "# comentario\nc {}\np 6 {}\nlinea rara\np x y\n",
+        huella::calcular("Párrafo de la aplicación."),
+        huella::calcular("Hecho ")
+    ));
+    assert_eq!(huellas.completas.len(), 1);
+    assert_eq!(huellas.prefijos.len(), 1);
+    assert!(huellas.reconoce("Párrafo de la aplicación."));
+    assert!(huellas.reconoce("Hecho el 2026-11-30 por la aplicación."));
+    assert!(!huellas.reconoce("Párrafo de la aplicación"));
+    assert!(!huellas.reconoce(REGLA_DE_COMPILACION));
+    assert!(!huellas.reconoce("Hech"));
+}
+
+/// Al migrar se descarta un párrafo de una plantilla histórica (el encabezado del bloque
+/// pendiente de la 3.x) y se conserva el del proyecto.
+#[test]
+fn la_migracion_descarta_los_parrafos_de_plantillas_historicas() {
+    let claude =
+        format!("## Instrucciones anteriores pendientes de consolidar\n\n{REGLA_DE_COMPILACION}\n");
+    let propio = recoger(&[("CLAUDE.md", &claude)]);
+    assert_eq!(propio.parrafos, vec![REGLA_DE_COMPILACION.to_owned()]);
 }
 
 fn recoger(archivos: &[(&str, &str)]) -> TextoPropio {
@@ -202,8 +279,9 @@ fn sin_nada_que_conservar_el_archivo_propio_es_la_plantilla_inicial() {
     assert_eq!(texto, plantillas::instrucciones_del_proyecto() + "\n");
 }
 
+/// Lo recogido y la lista de lo archivado van como texto normal, sin marcas.
 #[test]
-fn el_bloque_pendiente_lleva_lo_recogido_y_la_lista_de_lo_archivado() {
+fn el_texto_anterior_lleva_lo_recogido_y_la_lista_de_lo_archivado() {
     let propio = TextoPropio {
         parrafos: vec![REGLA_DE_COMPILACION.to_owned()],
         archivos_con_marcas_danadas: Vec::new(),
@@ -224,15 +302,13 @@ fn el_bloque_pendiente_lleva_lo_recogido_y_la_lista_de_lo_archivado() {
     assert_eq!(
         texto,
         format!(
-            "Inicial\n\n{}\nEncabezado pendiente\n\n{REGLA_DE_COMPILACION}\n\nAviso de archivados:\n\n- GEMINI.md, ahora en .gestor/archivo/sistema-anterior/GEMINI.md\n{}\n",
-            marcas::inicio(marcas::LEGADO),
-            marcas::fin(marcas::LEGADO)
+            "Inicial\n\nEncabezado pendiente\n\n{REGLA_DE_COMPILACION}\n\nAviso de archivados:\n\n- GEMINI.md, ahora en .gestor/archivo/sistema-anterior/GEMINI.md\n"
         )
     );
 }
 
 #[test]
-fn solo_con_archivados_tambien_hay_bloque_pendiente_con_su_lista() {
+fn solo_con_archivados_tambien_va_su_lista_sin_marcas() {
     let archivados = [Archivado {
         origen: String::from(".gestor/memoria-compartida.md"),
         destino: String::from(".gestor/archivo/sistema-anterior/memoria-compartida.md"),
@@ -246,7 +322,7 @@ fn solo_con_archivados_tambien_hay_bloque_pendiente_con_su_lista() {
         &archivados,
     );
 
-    assert!(texto.contains(&marcas::inicio(marcas::LEGADO)));
+    assert!(!texto.contains("GESTOR:LEGADO"), "{texto}");
     assert!(texto.contains(
         "- .gestor/memoria-compartida.md, ahora en .gestor/archivo/sistema-anterior/memoria-compartida.md"
     ));

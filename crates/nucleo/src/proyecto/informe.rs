@@ -23,6 +23,8 @@ pub enum TipoDeCambio {
     /// Un archivo fuera del proyecto se ha sustituido por otro, guardando antes una copia, como el
     /// estado de la cuenta por defecto de Claude Code en la migración de la 3.9.0.
     Sustituido,
+    /// Se ha renombrado, como la bandeja de la instancia 1 en la 3.10.0.
+    Renombrado,
 }
 
 impl TipoDeCambio {
@@ -38,6 +40,7 @@ impl TipoDeCambio {
             Self::RepositorioCreado => textos::CAMBIO_REPOSITORIO_CREADO,
             Self::Borrado => textos::CAMBIO_BORRADO,
             Self::Sustituido => textos::CAMBIO_SUSTITUIDO,
+            Self::Renombrado => textos::CAMBIO_RENOMBRADO,
         }
     }
 

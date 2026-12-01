@@ -11,9 +11,11 @@ use super::esquema::{self, PerfilGuardado};
 use super::perfiles::{self, PerfilDeAgente, PerfilesInvalidos};
 use super::proyectos::ProyectoRegistrado;
 use super::{
-    ARCHIVO_INSTRUCCIONES_ANTIGUAS, ARCHIVO_PERFILES, ARCHIVO_PROYECTOS, ARCHIVO_VERSION_PERFILES,
+    ARCHIVO_CUENTAS_DESCARTADAS, ARCHIVO_INSTRUCCIONES_ANTIGUAS, ARCHIVO_PERFILES,
+    ARCHIVO_PROYECTOS, ARCHIVO_VERSION_PERFILES,
 };
 use crate::ajustes::{Ajustes, ARCHIVO_AJUSTES};
+use crate::cuentas::CuentaDescartada;
 use crate::proyecto::inicializador::ConfiguracionDeInstrucciones;
 
 /// Configuración guardada en una carpeta de datos.
@@ -128,6 +130,31 @@ impl Configuracion {
         self.validar_perfiles(perfiles)?;
         self.escribir_json(ARCHIVO_PERFILES, perfiles)?;
         self.guardar_version_perfiles()
+    }
+
+    /// Cuentas que el usuario ha quitado de la lista de agentes; vacío si todavía no hay archivo.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`ErrorDeConfiguracion`] si el archivo no se puede leer o no es válido.
+    pub fn cargar_cuentas_descartadas(
+        &self,
+    ) -> Result<Vec<CuentaDescartada>, ErrorDeConfiguracion> {
+        Ok(self
+            .leer_json(ARCHIVO_CUENTAS_DESCARTADAS)?
+            .unwrap_or_default())
+    }
+
+    /// Guarda las cuentas quitadas de la lista de agentes.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`ErrorDeConfiguracion::Disco`] si no se puede escribir.
+    pub fn guardar_cuentas_descartadas(
+        &self,
+        descartadas: &[CuentaDescartada],
+    ) -> Result<(), ErrorDeConfiguracion> {
+        self.escribir_json(ARCHIVO_CUENTAS_DESCARTADAS, descartadas)
     }
 
     /// Valida los perfiles y, si fallan, pone la ruta del archivo de perfiles en el error.

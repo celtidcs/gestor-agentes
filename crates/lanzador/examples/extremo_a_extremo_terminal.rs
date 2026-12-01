@@ -120,6 +120,7 @@ fn comprobar_en(raiz: &Path, caso: &Caso) -> Result<(), String> {
         ejecutable: Some(guion),
         argumentos_extra: caso.argumentos.clone(),
         mensaje_inicial: None,
+        proteger_tareas_de_fondo: false,
     };
     let plan = match planificar(&peticion, Sistema::actual(), &EntornoReal) {
         Ok(plan) => plan,

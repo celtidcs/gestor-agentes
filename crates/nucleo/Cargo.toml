@@ -16,7 +16,9 @@ aviso-version-github = { path = "../../bibliotecas/aviso-version-github" }
 # Búsqueda de las cuentas de los agentes: biblioteca común, copiada en bibliotecas/. Solo la llama
 # el módulo cuentas_de_agentes.
 deteccion-agentes = { path = "../../bibliotecas/deteccion-agentes" }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Fechas y horas con la zona local. Sustituye a chrono, sin mantenimiento (RUSTSEC-2026-0543,
+# que recomienda jiff). Funciones por defecto: en Windows lleva su propia base de zonas.
+jiff = "1.0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"

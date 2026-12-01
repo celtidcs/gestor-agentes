@@ -31,7 +31,7 @@ fn la_preparacion_guarda_los_avisos_y_borra_el_archivo_cuando_se_resuelven() {
     let _ = entorno.inicializar(carpeta.ruta(), None, None);
     let limite =
         usize::try_from(nucleo::ajustes::LIMITE_DE_BANDEJA_POR_DEFECTO).unwrap_or(usize::MAX);
-    carpeta.escribir(".gestor/canal/codex.md", &"x".repeat(limite + 1));
+    carpeta.escribir(".gestor/canal/codex1.md", &"x".repeat(limite + 1));
 
     let informe = entorno.inicializar(carpeta.ruta(), None, None);
     assert!(!informe.avisos().is_empty());
@@ -40,7 +40,7 @@ fn la_preparacion_guarda_los_avisos_y_borra_el_archivo_cuando_se_resuelven() {
         assert!(guardado.contains(&format!("- {aviso}\n")), "{guardado}");
     }
 
-    carpeta.escribir(".gestor/canal/codex.md", "podada\n");
+    carpeta.escribir(".gestor/canal/codex1.md", "podada\n");
     let informe = entorno.inicializar(carpeta.ruta(), None, None);
     assert!(informe.avisos().is_empty(), "{:?}", informe.avisos());
     assert!(!carpeta.existe(RUTA_RELATIVA));
@@ -121,8 +121,8 @@ fn claude_code_y_agy_esperan_al_cambio_y_la_pasada_unica_es_el_ultimo_recurso() 
 
 #[test]
 fn ningun_vigilante_se_rearma_sin_fin_y_el_de_codex_se_entrega_en_su_sesion() {
-    // El «Rearma cuando caduque» del Monitor acumulaba vigilantes vivos (incidente del
-    // 2026-11-18): ya no se pide a nadie. Codex no monta su propio sistema desde la 3.6.0: usa el
+    // El «Rearma cuando caduque» del Monitor acumulaba vigilantes vivos: ya no se pide a
+    // nadie. Codex no monta su propio sistema desde la 3.6.0: usa el
     // modo persistente, que le entrega los avisos en su sesión.
     let cabecera = plantillas::cabecera();
     assert!(!cabecera.contains("Rearma cuando caduque"));

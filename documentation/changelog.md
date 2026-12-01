@@ -3,6 +3,44 @@ Historial de cambios
 Este historial recoge lo que cambia en cada versión, contado para quien usa la aplicación. Las versiones siguen la numeración de Semantic Versioning: mayor, menor y corrección.
 
 
+3.10.0, del 1 de diciembre de 2026. El equipo a la vista y menos fallos conocidos
+
+El Jefe ve a su equipo. El vigilante tiene una opción nueva, --equipo, que dice quién es el Jefe y, de cada ayudante, si tiene la sesión abierta, si está vigilando el canal, cuándo fue su último latido y cuándo recibió el último encargo del Jefe. Si un ayudante tiene la sesión abierta y no tiene encargos, o ya ha cerrado todos, lo avisa para que el Jefe le reparta trabajo. Cuando el Director añade o quita un ayudante, el vigilante del Jefe se lo dice con la marca [EQUIPO CAMBIADO]. El arranque de los agentes pide tomar los ayudantes solo del apartado de papeles del estado y comprobarlos con --equipo. Un encargo terminado se cierra en la bandeja con una línea HECHO.
+
+Claude Code no deja de vigilar por falta de memoria. La aplicación abre Claude Code con la variable CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP, para que no pare el vigilante del canal cuando el equipo anda escaso de memoria. Se puede desactivar en el perfil del agente. Además, la aplicación añade al proyecto un gancho de Claude Code que, al terminar cada turno, mira el canal y no le deja terminar si tiene un encargo nuevo sin atender.
+
+Se puede quitar un agente. La pestaña Agentes tiene un botón Quitar en cada agente, que pide confirmación. Si la cuenta de ese agente sigue en el equipo, queda descartada y no vuelve a aparecer en las búsquedas mientras no se dé de alta otra vez.
+
+Los vigilantes de antes se pueden cerrar. Después de abrir un agente, si en ese proyecto siguen en marcha vigilantes que lanzó una sesión abierta con una versión anterior, la aplicación los enumera y ofrece cerrarlos. Antes había que buscarlos y cerrarlos a mano.
+
+La versión de Programator también en Linux. Si el ejecutable no lleva la versión dentro, como pasa en Linux, la aplicación se la pregunta al propio Programator.
+
+Las instancias 1 llevan número en sus archivos. La bandeja y la carpeta de Claude 1, Codex 1 y Gemini 1 se llaman ahora claude1.md y .gestor/claude1, codex1 y gemini1. Así una bandeja claude.md ya no se confunde en Windows con un archivo de instrucciones CLAUDE.md. La aplicación renombra las de antes al preparar el proyecto; si ya existe el nombre nuevo, no toca nada y lo avisa. Programator conserva su nombre sin número.
+
+Claude Code lee las normas comunes una sola vez. La aplicación le indica a Claude Code, con su ajuste claudeMdExcludes, que no cargue por su cuenta el archivo de normas de la carpeta superior, porque ya le llegan copiadas en AGENTS.md.
+
+Sin bloque pendiente al venir de una versión anterior. La aplicación reconoce los textos de todas sus plantillas anteriores, así que al poner al día un proyecto ya no deja en sus instrucciones un bloque pendiente de consolidar. Lo que no reconoce se conserva tal cual en las instrucciones del proyecto, y el arranque de los agentes tiene un paso menos.
+
+agy se abre aunque no se entiendan sus proyectos. Si una versión de Antigravity cambia el formato de sus archivos de proyecto, la aplicación ya no se niega a abrir agy. Lo abre con un proyecto nuevo y anota los que había; en el siguiente lanzamiento, si ha aparecido exactamente uno, lo toma como el de esa carpeta y lo usa desde entonces. Si han aparecido varios, no adivina: vuelve a abrir uno nuevo y lo avisa en la terminal.
+
+Claude Code y Codex instalados con npm se abren sin cmd.exe. Cuando el programa que se encuentra es el lanzador .cmd que deja npm, la aplicación abre directamente el programa de Node al que apunta, así que un & o un % en la carpeta del proyecto o en los argumentos del perfil llegan intactos.
+
+Codex sin errores de perfil y con aviso de ruta larga. En Windows, la aplicación abre Codex sin shell de login, así que sus órdenes ya no intentan cargar tu perfil de PowerShell, que su entorno aislado no deja cargar, y desaparece el error de AuthorizationManager que salía en cada una. Si la carpeta de una cuenta de Codex tiene una ruta tan larga que Codex no podría conectar con su servicio de fondo, la terminal lo avisa antes de abrirlo. Se ha comprobado además en vivo que el vigilante entrega los avisos a una sesión de Codex abierta y que cada sesión conserva su proyecto aunque compartan el servicio de fondo, así que esos dos apartados salen de los defectos conocidos.
+
+La terminal no hereda una salida redirigida. Si abres la aplicación en Windows con su salida redirigida a un archivo, las terminales de los agentes se abren igualmente con su propia ventana y su propia salida.
+
+Ayuda si falta OpenGL 2.0. En un Windows cuyo adaptador gráfico no da OpenGL 2.0, como el básico de muchas máquinas virtuales, la aplicación ya no termina con un mensaje técnico: explica qué falta y ofrece abrir en la Microsoft Store el complemento gratuito de Microsoft que lo resuelve.
+
+Bibliotecas comunes al día. aviso-version-github pasa a la versión 0.3.0 y la consulta a GitHub se presenta con el nombre de la aplicación. deteccion-agentes pasa a la 0.3.0: si tu carpeta personal no se puede leer, la pestaña Agentes lo dice, con la carpeta y el error, y conserva las cuentas que sí encuentra. Entra la biblioteca inspeccion-egui 0.1.0, con la que la aplicación puede describir su ventana sin abrirla, mediante gestor-agentes --inspeccion --carpeta seguida de una carpeta, para comprobarla con pruebas automáticas.
+
+Normas de trabajo de los agentes. Las plantillas recogen las mutaciones por rondas, solo de lo cambiado hasta cerrar la versión, la auditoría de código y de documentación antes de publicar y la publicación desde una carpeta aparte, generada por una herramienta que se para ante cualquier rastro interno. El vigilante persistente de Codex ya no puede quedarse parado esperando la salida de codex queue: la espera tiene un plazo.
+
+Fechas con jiff. Las fechas y horas pasan de la biblioteca chrono, que ha dejado de mantenerse, a jiff, que es la que recomienda el aviso de seguridad. No cambia nada de lo que ves: las fechas se muestran y se guardan igual que antes.
+
+Verificaciones más exigentes. La guía de verificación que la aplicación deja en cada proyecto pide además que cada registro termine con su hora y una marca de fin, que cada mutación de control falle en la prueba que vigila lo que rompe y que quien entrega cite la salida entera de su lote de mutaciones. Suma también tres señales de alarma para quien acepta un trabajo: hablar de una ejecución «local» sin nombrar la máquina virtual, dar por «actualizado» un commit y que desaparezcan reservas de otro agente.
+
+Ejecutables sin rutas del equipo en que se compilan. build-portable cambia al compilar las rutas de la carpeta del proyecto, de la de compilación y de la de cargo por nombres genéricos, y prueba-portable comprueba que los ejecutables del paquete no llevan ninguna de las del equipo.
+
 3.9.1, del 24 de noviembre de 2026. Código publicado más limpio
 
 No cambia nada de lo que hace la aplicación. Los comentarios del código y de las pruebas ya no llevan las claves con que se organizaba el trabajo interno, como los códigos de cada tarea o las referencias a sus revisiones, y explican solo lo que hace el código o lo que comprueba cada prueba.

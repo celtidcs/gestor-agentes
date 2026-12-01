@@ -2,8 +2,8 @@
 //! la carpeta personal ni las variables reales de quien ejecuta las pruebas.
 
 use crate::{
-    buscar_cuentas, con_cuentas_manuales, validar_alta_manual, AjusteDeEntorno, Cuenta,
-    Herramienta, OrigenDeLaCuenta, RechazoDeAlta,
+    buscar_cuentas, buscar_cuentas_con_fallos, con_cuentas_manuales, validar_alta_manual,
+    AjusteDeEntorno, Cuenta, Herramienta, OrigenDeLaCuenta, RechazoDeAlta,
 };
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -125,6 +125,47 @@ fn la_variable_aporta_su_carpeta_sin_repetir() {
         carpetas(&con_repetida, Herramienta::ClaudeCode),
         vec![(".claude2".to_owned(), OrigenDeLaCuenta::Busqueda)]
     );
+}
+
+/// Una carpeta personal que no existe no tiene cuentas y no es un fallo. Una que existe pero no
+/// se puede leer como carpeta (aquí, un archivo en su lugar) se devuelve como fallo, sin perder
+/// las cuentas de las demás vías, y buscar_cuentas da esas mismas cuentas.
+#[test]
+fn una_carpeta_personal_ilegible_se_devuelve_como_fallo() {
+    let base = Personal::nueva("ilegible");
+    let no_existe = base.0.join("no-existe");
+    let archivo = base.0.join("archivo-en-lugar-de-carpeta");
+    std::fs::write(&archivo, "{}").expect("crear el archivo");
+    let externa = base.archivo("cuenta-claude", "settings.json");
+    let con_variable =
+        |nombre: &str| (nombre == "CLAUDE_CONFIG_DIR").then(|| externa.clone().into_os_string());
+
+    let sin_carpeta = buscar_cuentas_con_fallos(&no_existe, sin_variables);
+    assert!(sin_carpeta.cuentas.is_empty(), "{:?}", sin_carpeta.cuentas);
+    assert!(
+        sin_carpeta.carpeta_personal_ilegible.is_none(),
+        "una carpeta que no existe no es un fallo: {:?}",
+        sin_carpeta.carpeta_personal_ilegible
+    );
+
+    let ilegible = buscar_cuentas_con_fallos(&archivo, con_variable);
+    let fallo = ilegible
+        .carpeta_personal_ilegible
+        .expect("un archivo en lugar de la carpeta personal es un fallo");
+    assert_eq!(fallo.carpeta, archivo);
+    assert!(
+        fallo.to_string().contains("no se puede leer la carpeta"),
+        "{fallo}"
+    );
+    assert!(
+        ilegible
+            .cuentas
+            .iter()
+            .any(|cuenta| cuenta.carpeta == externa && cuenta.origen == OrigenDeLaCuenta::Variable),
+        "la variable sigue aportando su cuenta: {:?}",
+        ilegible.cuentas
+    );
+    assert_eq!(buscar_cuentas(&archivo, con_variable), ilegible.cuentas);
 }
 
 /// Las cuentas a mano se añaden sin repetir las encontradas.
@@ -321,7 +362,7 @@ fn cada_cuenta_tiene_su_archivo_y_su_variable() {
 
 /// Archivos y carpetas de la biblioteca que se versionan y viajan con ella: los que revisa la
 /// prueba de datos privados. Lo demás (lo compilado, el git, lo que nunca se versiona) no cuenta.
-const LO_QUE_SE_VERSIONA: [&str; 9] = [
+const LO_QUE_SE_VERSIONA: [&str; 10] = [
     "Cargo.toml",
     "Cargo.lock",
     "README.md",
@@ -330,6 +371,7 @@ const LO_QUE_SE_VERSIONA: [&str; 9] = [
     ".gitignore",
     "src",
     "examples",
+    "tests",
     "documentacion",
 ];
 

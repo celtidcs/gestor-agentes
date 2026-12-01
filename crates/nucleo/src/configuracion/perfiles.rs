@@ -65,6 +65,10 @@ pub const LIMITE_DE_INSTRUCCIONES_GEMINI: u64 = 24_000;
 /// (https://learn.chatgpt.com/docs/agent-configuration/agents-md).
 pub const LIMITE_DE_INSTRUCCIONES_CODEX: u64 = 32_768;
 
+/// Si un perfil de Claude Code protege sus tareas de fondo cuando no dice nada: sí, para que
+/// Claude Code no pare el vigilante del canal cuando falta memoria.
+pub const PROTEGER_TAREAS_DE_FONDO_POR_DEFECTO: bool = true;
+
 /// Perfil de agente, con los nombres de campo de la 2.x. Los campos no son públicos (núcleo,
 /// 5.3): se leen con sus métodos, se construyen con [`PerfilDeAgente::new`] y los métodos `con_*`,
 /// y la interfaz solo los cambia con operaciones del dominio como
@@ -103,6 +107,14 @@ pub struct PerfilDeAgente {
         skip_serializing_if = "Option::is_none"
     )]
     limite_de_instrucciones: Option<u64>,
+    /// Si la consola se abre de modo que Claude Code no pare sus tareas de fondo cuando falta
+    /// memoria; nada es [`PROTEGER_TAREAS_DE_FONDO_POR_DEFECTO`]. Solo lo usa Claude Code.
+    #[serde(
+        rename = "ProtegerTareasDeFondo",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    proteger_tareas_de_fondo: Option<bool>,
 }
 
 const fn primera_instancia() -> u32 {
@@ -120,7 +132,25 @@ impl PerfilDeAgente {
             ejecutable: None,
             argumentos: Vec::new(),
             limite_de_instrucciones: None,
+            proteger_tareas_de_fondo: None,
         }
+    }
+
+    /// El mismo perfil con la protección de las tareas de fondo puesta o quitada.
+    #[must_use]
+    pub fn con_tareas_de_fondo_protegidas(self, proteger: bool) -> Self {
+        Self {
+            proteger_tareas_de_fondo: Some(proteger),
+            ..self
+        }
+    }
+
+    /// Si la consola del perfil se abre protegiendo las tareas de fondo de Claude Code: lo que
+    /// fije el perfil o, si no fija nada, [`PROTEGER_TAREAS_DE_FONDO_POR_DEFECTO`].
+    #[must_use]
+    pub fn protege_tareas_de_fondo(&self) -> bool {
+        self.proteger_tareas_de_fondo
+            .unwrap_or(PROTEGER_TAREAS_DE_FONDO_POR_DEFECTO)
     }
 
     /// El mismo perfil con la carpeta de configuración `carpeta`.

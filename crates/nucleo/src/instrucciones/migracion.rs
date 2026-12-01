@@ -6,14 +6,19 @@
 //! regla que la gobierna es no perder nada del proyecto. Se descarta solo lo que se reconoce con
 //! seguridad como escrito por la aplicación (sus regiones, sus plantillas completas y los textos
 //! que dejaba fuera de las regiones) y el bloque de la unidad de trabajo, que ya llega con las
-//! normas de la carpeta proyecto. Todo lo demás pasa, sin párrafos repetidos, a un bloque pendiente
-//! de consolidar que revisa el primer agente que arranca. Si un archivo tiene las marcas dañadas,
-//! su texto pasa entero.
+//! normas de la carpeta proyecto. Todo lo demás es del proyecto y pasa, sin párrafos repetidos,
+//! al archivo propio como texto normal, sin bloque que consolidar.
+//! Si un archivo tiene las marcas dañadas, su texto pasa entero.
+//!
+//! Para reconocer lo que escribió la aplicación se usan, además, las huellas de los párrafos de
+//! todas las plantillas de instrucciones que ha tenido ([`HuellasDeParrafos`]). Con ellas se
+//! resuelven también los bloques pendientes que dejaron versiones anteriores
+//! ([`resolver_bloque_pendiente`]).
 
 use std::collections::HashSet;
 
 use crate::instrucciones::analizador::{self, Segmento};
-use crate::instrucciones::{formato, marcas};
+use crate::instrucciones::{formato, huella, marcas};
 
 /// Regiones que se reconocen en un archivo de instrucciones anterior. Todas se descartan salvo
 /// el legado, cuyo contenido es texto del proyecto pendiente de revisar.
@@ -28,6 +33,57 @@ const REGIONES_RECONOCIDAS: [&str; 6] = [
 
 /// Apertura de un marcador de plantilla, como {{FECHA}}.
 const APERTURA_DE_MARCADOR: &str = "{{";
+/// Inicio de una línea de huellas con un párrafo completo.
+const LINEA_COMPLETA: &str = "c ";
+/// Inicio de una línea de huellas con un prefijo: longitud en bytes y huella.
+const LINEA_DE_PREFIJO: &str = "p ";
+/// Inicio de cada línea de la lista de archivados.
+const INICIO_DE_ARCHIVADO: &str = "- ";
+/// Separador entre el origen y el destino en la lista de archivados.
+const SEPARADOR_DE_ARCHIVADO: &str = ", ahora en ";
+
+/// Huellas SHA-256 de los párrafos de las plantillas de instrucciones que ha tenido la
+/// aplicación, generadas aparte a partir de sus plantillas: el párrafo completo, o el
+/// prefijo anterior a un marcador {{...}} con su longitud en bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HuellasDeParrafos {
+    /// Huellas de párrafos completos, normalizados para comparar.
+    pub completas: HashSet<String>,
+    /// Longitud en bytes y huella de los prefijos.
+    pub prefijos: Vec<(usize, String)>,
+}
+
+impl HuellasDeParrafos {
+    /// Lee el archivo de huellas. Las líneas que no tienen la forma esperada se ignoran.
+    #[must_use]
+    pub fn leer(texto: &str) -> Self {
+        let mut huellas = Self::default();
+        for linea in texto.lines() {
+            if let Some(completa) = linea.strip_prefix(LINEA_COMPLETA) {
+                huellas.completas.insert(completa.trim().to_owned());
+            } else if let Some(prefijo) = linea.strip_prefix(LINEA_DE_PREFIJO) {
+                let mut partes = prefijo.split_whitespace();
+                if let (Some(Ok(bytes)), Some(valor)) =
+                    (partes.next().map(str::parse::<usize>), partes.next())
+                {
+                    huellas.prefijos.push((bytes, valor.to_owned()));
+                }
+            }
+        }
+        huellas
+    }
+
+    /// Si el párrafo, normalizado para comparar, es de una plantilla de la aplicación.
+    #[must_use]
+    pub fn reconoce(&self, parrafo: &str) -> bool {
+        self.completas.contains(&huella::calcular(parrafo))
+            || self.prefijos.iter().any(|(bytes, valor)| {
+                parrafo
+                    .get(..*bytes)
+                    .is_some_and(|prefijo| huella::calcular(prefijo) == *valor)
+            })
+    }
+}
 
 /// Un archivo de instrucciones anterior, ya leído y con los saltos normalizados a \n.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +104,8 @@ pub struct TextosDeLaAplicacion {
     /// reconoce y se descarta; si un párrafo lleva un marcador {{...}}, basta con que coincida
     /// lo que hay antes del marcador.
     pub textos_sueltos: Vec<String>,
+    /// Huellas de los párrafos de todas las plantillas de instrucciones anteriores.
+    pub huellas: HuellasDeParrafos,
 }
 
 /// Texto propio del proyecto recogido de sus archivos anteriores.
@@ -101,7 +159,10 @@ pub fn recoger(archivos: &[ArchivoAnterior<'_>], conocidos: &TextosDeLaAplicacio
         };
         for parrafo in en_parrafos(&lineas) {
             let clave = formato::normalizar_para_comparar(&parrafo);
-            if es_de_la_aplicacion(&clave, &parrafos_de_la_aplicacion) || !vistos.insert(clave) {
+            if es_de_la_aplicacion(&clave, &parrafos_de_la_aplicacion)
+                || conocidos.huellas.reconoce(&clave)
+                || !vistos.insert(clave)
+            {
                 continue;
             }
             propio.parrafos.push(marcas::neutralizar(&parrafo));
@@ -110,10 +171,10 @@ pub fn recoger(archivos: &[ArchivoAnterior<'_>], conocidos: &TextosDeLaAplicacio
     propio
 }
 
-/// Compone el archivo propio del proyecto: el texto inicial y, si hay algo que revisar, el bloque
-/// pendiente de consolidar con los párrafos recogidos y la lista de archivos archivados.
+/// Compone el archivo propio del proyecto: el texto inicial y, si hay algo, el texto anterior
+/// del proyecto y la lista de archivos archivados, como texto normal, sin marcas.
 ///
-/// `encabezado` es el encabezado del bloque, ya con su fecha. `aviso_de_archivados` es la frase
+/// `encabezado` es el encabezado de ese texto, ya con su fecha. `aviso_de_archivados` es la frase
 /// que presenta la lista de archivos archivados. Devuelve el texto con salto de línea final.
 #[must_use]
 pub fn componer_instrucciones_del_proyecto(
@@ -124,25 +185,109 @@ pub fn componer_instrucciones_del_proyecto(
     archivados: &[Archivado],
 ) -> String {
     let inicial = inicial.trim_end_matches('\n');
-    if propio.esta_vacio() && archivados.is_empty() {
-        return format!("{inicial}\n");
+    match texto_anterior(encabezado, aviso_de_archivados, propio, archivados) {
+        Some(anterior) => format!("{inicial}\n\n{anterior}\n"),
+        None => format!("{inicial}\n"),
     }
+}
 
+/// El texto anterior del proyecto: el encabezado, los párrafos y la lista de archivados, sin salto
+/// final. Nada si no hay párrafos ni archivados.
+fn texto_anterior(
+    encabezado: &str,
+    aviso_de_archivados: &str,
+    propio: &TextoPropio,
+    archivados: &[Archivado],
+) -> Option<String> {
+    if propio.esta_vacio() && archivados.is_empty() {
+        return None;
+    }
     let mut partes: Vec<String> = vec![encabezado.trim_end_matches('\n').to_owned()];
     partes.extend(propio.parrafos.iter().cloned());
     if !archivados.is_empty() {
         let lista: Vec<String> = archivados
             .iter()
-            .map(|a| format!("- {}, ahora en {}", a.origen, a.destino))
+            .map(|a| {
+                format!(
+                    "{INICIO_DE_ARCHIVADO}{}{SEPARADOR_DE_ARCHIVADO}{}",
+                    a.origen, a.destino
+                )
+            })
             .collect();
-        partes.push(format!("{aviso_de_archivados}\n\n{}", lista.join("\n")));
+        partes.push(format!(
+            "{}\n\n{}",
+            aviso_de_archivados.trim_end_matches('\n'),
+            lista.join("\n")
+        ));
     }
-    format!(
-        "{inicial}\n\n{}\n{}\n{}\n",
-        marcas::inicio(marcas::LEGADO),
-        partes.join("\n\n"),
-        marcas::fin(marcas::LEGADO)
-    )
+    Some(partes.join("\n\n"))
+}
+
+/// Resuelve el bloque pendiente de consolidar (`GESTOR:LEGADO`) que dejó una versión anterior en
+/// el archivo propio `texto`: quita lo que es de la aplicación y deja el resto como texto normal,
+/// con el `encabezado` y la lista de archivados, si la había, presentada con
+/// `aviso_de_archivados`. Si no queda nada, quita el bloque entero. Devuelve el texto nuevo, con
+/// salto final, o nada si no hay bloque o las marcas están dañadas.
+#[must_use]
+pub fn resolver_bloque_pendiente(
+    texto: &str,
+    conocidos: &TextosDeLaAplicacion,
+    encabezado: &str,
+    aviso_de_archivados: &str,
+) -> Option<String> {
+    let segmentos = analizador::analizar(&formato::normalizar(texto), &[marcas::LEGADO]).ok()?;
+    let mut con_bloque = false;
+    let mut partes: Vec<String> = Vec::new();
+    let parrafos_de_la_aplicacion = parrafos_reconocibles(conocidos);
+    for segmento in segmentos {
+        match segmento {
+            Segmento::TextoLibre(lineas) => {
+                let libre = lineas.join("\n");
+                if !libre.trim().is_empty() {
+                    partes.push(libre.trim_matches('\n').to_owned());
+                }
+            }
+            Segmento::Region(region) => {
+                con_bloque = true;
+                let mut propio = TextoPropio::default();
+                let mut archivados = Vec::new();
+                for parrafo in en_parrafos(&region.lineas) {
+                    let clave = formato::normalizar_para_comparar(&parrafo);
+                    if let Some(lista) = lista_de_archivados(&parrafo) {
+                        archivados.extend(lista);
+                    } else if !es_de_la_aplicacion(&clave, &parrafos_de_la_aplicacion)
+                        && !conocidos.huellas.reconoce(&clave)
+                    {
+                        propio.parrafos.push(parrafo);
+                    }
+                }
+                partes.extend(texto_anterior(
+                    encabezado,
+                    aviso_de_archivados,
+                    &propio,
+                    &archivados,
+                ));
+            }
+        }
+    }
+    con_bloque.then(|| format!("{}\n", partes.join("\n\n")))
+}
+
+/// La lista de archivados que escribe [`componer_instrucciones_del_proyecto`], si `parrafo` lo es:
+/// todas sus líneas son «- origen, ahora en destino».
+fn lista_de_archivados(parrafo: &str) -> Option<Vec<Archivado>> {
+    parrafo
+        .lines()
+        .map(|linea| {
+            let (origen, destino) = linea
+                .strip_prefix(INICIO_DE_ARCHIVADO)?
+                .split_once(SEPARADOR_DE_ARCHIVADO)?;
+            Some(Archivado {
+                origen: origen.to_owned(),
+                destino: destino.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// Indica si el archivo entero es una plantilla antigua de la aplicación o está vacío.

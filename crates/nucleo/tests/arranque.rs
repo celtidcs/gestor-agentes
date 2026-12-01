@@ -71,12 +71,15 @@ fn el_arranque_esta_en_pasos_numerados_y_en_orden() {
         "2. **Preséntate**",
         "3. **Tus archivos.**",
         "4. **Lee enteros:**",
-        "5. **Bloque pendiente.**",
-        "6. **Tu papel: Jefe de proyecto o ayudante.**",
-        "7. **Encargos.**",
-        "8. **Vigilante del canal.**",
+        "5. **Tu papel: Jefe de proyecto o ayudante.**",
+        "6. **Encargos.**",
+        "7. **Vigilante del canal.**",
+        "8. **Equipo.**",
         "9. **Resumen al usuario,**",
     ];
+    // Ya no hay paso de bloque pendiente.
+    assert!(!cabecera.contains("Bloque pendiente"));
+    assert!(!cabecera.contains("10. "));
     let mut desde = 0;
     for paso in pasos {
         let posicion = cabecera[desde..]
@@ -84,6 +87,29 @@ fn el_arranque_esta_en_pasos_numerados_y_en_orden() {
             .unwrap_or_else(|| panic!("falta o está fuera de orden: {paso}"));
         desde += posicion + paso.len();
     }
+}
+
+/// El Jefe no deduce su ayudante de otras notas ni supone que no tiene sesión: el
+/// papel sale solo de ## Papeles, gana la fecha más reciente y el equipo lo dice --equipo.
+#[test]
+fn el_equipo_sale_de_papeles_y_lo_dice_el_vigilante() {
+    let cabecera = plantillas::cabecera();
+    assert!(cabecera.contains("vale la línea con la fecha más reciente"));
+    assert!(cabecera.contains("sale solo de `## Papeles`, nunca de otras notas"));
+    assert!(cabecera.contains("`./.gestor/vigilante/gestor-vigilante --equipo`"));
+    assert!(cabecera.contains("pregunta al Director por su ayudante solo si no sale ninguno"));
+}
+
+/// Con ayudantes en sesión el Jefe reparte antes de implementar, y el
+/// aviso de equipo cambiado se atiende con --equipo.
+#[test]
+fn el_jefe_reparte_y_atiende_el_aviso_de_equipo() {
+    let nucleo = plantillas::nucleo_comun();
+    assert!(nucleo.contains("Con ayudantes en sesión, el Jefe no implementa solo"));
+    assert!(nucleo.contains("Verificar al final no es repartir."));
+    assert!(nucleo.contains("al terminarlo `HECHO <hora>: <encargo>`"));
+    let cabecera = plantillas::cabecera();
+    assert!(cabecera.contains("`[EQUIPO CAMBIADO]` avisa de un agente nuevo en `## Papeles`"));
 }
 
 #[test]

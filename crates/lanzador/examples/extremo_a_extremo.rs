@@ -66,6 +66,7 @@ fn comprobar_en(raiz: &Path) -> Result<(), String> {
         ejecutable: Some(guion),
         argumentos_extra: Vec::new(),
         mensaje_inicial: None,
+        proteger_tareas_de_fondo: false,
     };
     let plan = match planificar(&peticion, Sistema::actual(), &EntornoReal) {
         Ok(plan) => plan,

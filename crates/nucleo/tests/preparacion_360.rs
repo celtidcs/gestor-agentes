@@ -9,6 +9,7 @@ mod comun;
 
 use comun::{momento_fijo, CarpetaTemporal, Entorno};
 use nucleo::instrucciones::marcas;
+use nucleo::plantillas;
 use nucleo::proyecto::informe::TipoDeCambio;
 use nucleo::proyecto::papeles::{self, Papel};
 use nucleo::proyecto::{citas_de_reglas, vigilante};
@@ -79,8 +80,8 @@ fn retira_los_guiones_y_las_referencias_del_vigilante_anterior() {
         proyecto.escribir(guion, "viejo");
     }
     proyecto.escribir(".gestor/claude2/canal-visto.txt", "huellas");
-    proyecto.escribir(".gestor/codex/canal-visto/estado.md", "copia");
-    proyecto.escribir(".gestor/codex/tarea-en-curso.md", "se queda");
+    proyecto.escribir(".gestor/codex1/canal-visto/estado.md", "copia");
+    proyecto.escribir(".gestor/codex1/tarea-en-curso.md", "se queda");
 
     let informe = Entorno::default().inicializar(proyecto.ruta(), None, None);
     for guion in vigilante::GUIONES_ANTERIORES {
@@ -91,8 +92,11 @@ fn retira_los_guiones_y_las_referencias_del_vigilante_anterior() {
         );
     }
     assert!(!proyecto.existe(".gestor/claude2/canal-visto.txt"));
-    assert!(!proyecto.archivo(".gestor/codex/canal-visto").exists());
-    assert_eq!(proyecto.leer(".gestor/codex/tarea-en-curso.md"), "se queda");
+    assert!(!proyecto.archivo(".gestor/codex1/canal-visto").exists());
+    assert_eq!(
+        proyecto.leer(".gestor/codex1/tarea-en-curso.md"),
+        "se queda"
+    );
 }
 
 // ── estado.md: apartados y papeles ──────────────────────────
@@ -150,7 +154,7 @@ fn el_papel_se_anota_al_final_de_su_apartado_y_no_se_repite() {
 
 #[test]
 fn volver_a_elegir_jefe_tras_un_relevo_se_anota() {
-    // Caso E2 de la verificación de Codex 1: Claude 1 Jefe, Claude 2 Jefe y otra vez Claude 1.
+    // Claude 1 Jefe, Claude 2 Jefe y otra vez Claude 1.
     let estado = "# Estado\n\n## Papeles\n\n## Reservas activas\n\nNinguna.\n";
     let uno =
         papeles::anotar_papel(estado, "Claude 1", Papel::Jefe, "2026-11-20 08:00:00").unwrap();
@@ -174,7 +178,6 @@ fn volver_a_elegir_jefe_tras_un_relevo_se_anota() {
 
 #[test]
 fn una_reserva_del_agente_en_otro_apartado_no_releva_su_papel() {
-    // Caso E2 de la segunda verificación de Codex 1.
     let estado = "## Papeles\n\n## Reservas activas\n- Codex 1, 2026-11-20 08:05:00: crates/ (verificar)\n\n## Mutaciones vivas\n\nNinguna.\n";
     let primera =
         papeles::anotar_papel(estado, "Codex 1", Papel::Ayudante, "2026-11-20 08:00:00").unwrap();
@@ -282,40 +285,88 @@ fn sin_citas_no_hay_aviso() {
     assert!(citas_de_reglas::buscar(proyecto.ruta()).unwrap().is_empty());
 }
 
-// ── Legado consolidado ─────────────────────────────────────
+// ── Legado sin bloque pendiente ───────────────────────────────────────────────────
 
+/// Lo archivado se cita en el archivo propio sin marcas y no se borra en ninguna preparación.
 #[test]
-fn borra_el_archivo_del_legado_solo_cuando_el_bloque_que_dejo_se_ha_consolidado() {
+fn lo_archivado_se_cita_sin_bloque_y_no_se_borra() {
     let proyecto = CarpetaTemporal::new();
     proyecto.escribir(".gestor/memoria-compartida.md", "tarea antigua\n");
     let entorno = Entorno::default();
 
     entorno.inicializar(proyecto.ruta(), None, None);
     let propio = proyecto.leer(".gestor/instrucciones-del-proyecto.md");
-    assert!(propio.contains(&marcas::inicio(marcas::LEGADO)), "{propio}");
-    assert!(proyecto.existe(".gestor/archivo/sistema-anterior/memoria-compartida.md"));
-
-    // Con el bloque todavía pendiente no se borra nada.
-    entorno.inicializar(proyecto.ruta(), None, None);
-    assert!(proyecto.existe(".gestor/archivo/sistema-anterior/memoria-compartida.md"));
-
-    // Un agente consolida: borra el bloque con sus marcas.
-    let inicio = propio.find(&marcas::inicio(marcas::LEGADO)).unwrap();
-    let fin_marca = marcas::fin(marcas::LEGADO);
-    let fin = propio.find(&fin_marca).unwrap() + fin_marca.len();
-    proyecto.escribir(
-        ".gestor/instrucciones-del-proyecto.md",
-        &format!("{}{}", &propio[..inicio], &propio[fin..]),
+    assert!(
+        !propio.contains(&marcas::inicio(marcas::LEGADO)),
+        "{propio}"
     );
+    assert!(
+        propio.contains("memoria-compartida.md, ahora en"),
+        "{propio}"
+    );
+    assert!(proyecto.existe(".gestor/archivo/sistema-anterior/memoria-compartida.md"));
+
     let informe = entorno.inicializar(proyecto.ruta(), None, None);
-    assert!(!proyecto
-        .archivo(".gestor/archivo/sistema-anterior")
-        .exists());
-    assert!(hay_cambio(
+    assert!(proyecto.existe(".gestor/archivo/sistema-anterior/memoria-compartida.md"));
+    assert!(!hay_cambio(
         &informe,
         ".gestor/archivo/sistema-anterior",
         TipoDeCambio::Borrado
     ));
+    assert_eq!(
+        proyecto.leer(".gestor/instrucciones-del-proyecto.md"),
+        propio
+    );
+}
+
+/// Un bloque pendiente que dejó una versión anterior se resuelve al preparar: lo que era de la
+/// aplicación (su encabezado y su aviso antiguos) se va, lo del proyecto y la lista de archivados
+/// se quedan como texto normal, y las marcas desaparecen.
+#[test]
+fn un_bloque_pendiente_anterior_se_resuelve_al_preparar() {
+    let proyecto = CarpetaTemporal::new();
+    let bloque = format!(
+        "Instrucciones propias.\n\n{}\n## Instrucciones anteriores pendientes de consolidar\n\n\
+         Gestor Agentes reunió aquí el 2026-11-01 el texto que este proyecto tenía en sus archivos de instrucciones anteriores (CLAUDE.md, AGENTS.md y GEMINI.md) y que no era de Gestor Agentes, sin los párrafos que se repetían entre ellos.\n\n\
+         Se compila siempre en la VM.\n\n\
+         - .gestor/claude/canal.md, ahora en .gestor/archivo/sistema-anterior/claude/canal.md\n{}\n",
+        marcas::inicio(marcas::LEGADO),
+        marcas::fin(marcas::LEGADO)
+    );
+    proyecto.escribir(".gestor/instrucciones-del-proyecto.md", &bloque);
+
+    let informe = Entorno::default().inicializar(proyecto.ruta(), None, None);
+    let propio = proyecto.leer(".gestor/instrucciones-del-proyecto.md");
+    assert!(!propio.contains("GESTOR:LEGADO"), "{propio}");
+    assert!(!propio.contains("pendientes de consolidar"), "{propio}");
+    assert!(!propio.contains("reunió aquí el 2026-11-01"), "{propio}");
+    assert!(propio.starts_with("Instrucciones propias.\n\n"), "{propio}");
+    assert!(propio.contains("Se compila siempre en la VM."), "{propio}");
+    assert!(propio.contains(&plantillas::aviso_archivados()), "{propio}");
+    assert!(propio.contains(
+        "- .gestor/claude/canal.md, ahora en .gestor/archivo/sistema-anterior/claude/canal.md"
+    ));
+    assert!(hay_cambio(
+        &informe,
+        ".gestor/instrucciones-del-proyecto.md",
+        TipoDeCambio::Actualizado
+    ));
+
+    // Con solo texto de la aplicación, el bloque desaparece entero.
+    let vacio = CarpetaTemporal::new();
+    vacio.escribir(
+        ".gestor/instrucciones-del-proyecto.md",
+        &format!(
+            "Instrucciones propias.\n\n{}\n## Instrucciones anteriores pendientes de consolidar\n{}\n",
+            marcas::inicio(marcas::LEGADO),
+            marcas::fin(marcas::LEGADO)
+        ),
+    );
+    Entorno::default().inicializar(vacio.ruta(), None, None);
+    assert_eq!(
+        vacio.leer(".gestor/instrucciones-del-proyecto.md"),
+        "Instrucciones propias.\n"
+    );
 }
 
 #[test]

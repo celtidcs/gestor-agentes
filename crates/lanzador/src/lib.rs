@@ -35,9 +35,12 @@ mod base64;
 mod ejecucion;
 mod entorno_real;
 mod escapes;
+pub mod npm;
 mod planificacion;
+pub mod sin_herencia;
 mod terminal;
 mod textos;
+pub use textos::AVISO_DE_CUENTA_CODEX_CON_RUTA_LARGA;
 mod toml;
 
 pub use entorno_real::EntornoReal;
@@ -122,6 +125,10 @@ pub struct PeticionDeLanzamiento {
     /// `agy <argumentos del perfil> -i <mensaje>`. Programator lo ignora. Si es `None` o está en
     /// blanco, el agente se abre sin mensaje, como hasta la 3.0.0.
     pub mensaje_inicial: Option<String>,
+    /// Si la consola de Claude Code se abre con `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`,
+    /// para que Claude Code no pare sus tareas de fondo (el vigilante del canal) cuando el equipo
+    /// anda escaso de memoria. Solo lo usa [`Herramienta::Claude`]; el resto lo ignora.
+    pub proteger_tareas_de_fondo: bool,
 }
 
 /// Decisión de lanzamiento, completa y sin efectos. En Windows el proceso se crea siempre con
@@ -139,6 +146,9 @@ pub struct PlanDeLanzamiento {
     /// Carpetas que [`ejecutar`] crea antes de abrir el proceso, como la de configuración del
     /// perfil si todavía no existe.
     pub carpetas_a_crear: Vec<PathBuf>,
+    /// Archivos que [`ejecutar`] escribe, con su texto, antes de abrir el proceso (creando su
+    /// carpeta si falta), como la anotación de los proyectos de agy ([`agy::decidir_sin_formato`]).
+    pub archivos_a_escribir: Vec<(PathBuf, String)>,
 }
 
 /// Consultas al sistema que necesita la planificación. Se inyecta para que [`planificar`] sea
@@ -155,8 +165,14 @@ pub trait EntornoDelSistema {
     fn carpeta_de_datos_locales(&self) -> Option<PathBuf>;
     /// Indica si existe un archivo.
     fn existe(&self, ruta: &Path) -> bool;
+    /// Texto de un archivo, o nada si no existe o no se puede leer como UTF-8. Lo usa
+    /// [`npm::programa_directo`] para leer los lanzadores .cmd de npm.
+    fn leer_texto(&self, ruta: &Path) -> Option<String>;
     /// El proyecto de agy de la carpeta dada (véase [`agy::buscar_proyecto`]).
     fn proyecto_de_agy(&self, carpeta: &Path) -> agy::ProyectoDeAgy;
+    /// Los id de los proyectos de agy, por los nombres de sus archivos ([`agy::id_del_archivo`]),
+    /// en orden. Vacío si la carpeta de proyectos no existe o no se puede leer.
+    fn ids_de_proyectos_agy(&self) -> Vec<String>;
 }
 
 /// Errores de lanzamiento, con lo necesario para explicárselos al usuario.
@@ -184,13 +200,6 @@ pub enum ErrorDeLanzamiento {
     RutaNoUnicode {
         /// Ruta rechazada.
         ruta: PathBuf,
-    },
-    /// No se entiende ningún proyecto de agy, así que no se sabe si la carpeta tiene el suyo. Sin
-    /// él agy abriría su proyecto por defecto, que puede ser otro.
-    #[error("no se pueden leer los proyectos de Antigravity para saber cuál tiene la carpeta {}: ábrela una vez en Antigravity como proyecto y vuelve a lanzar", carpeta.display())]
-    SinProyectoDeAgy {
-        /// Carpeta del proyecto.
-        carpeta: PathBuf,
     },
     /// No se pudo crear una carpeta del plan.
     #[error("no se pudo crear la carpeta {carpeta}: {origen}")]
@@ -261,4 +270,14 @@ pub fn detectar_ejecutable(
 /// [`ErrorDeLanzamiento::Proceso`] si el sistema no puede crear el proceso.
 pub fn ejecutar(plan: &PlanDeLanzamiento) -> Result<(), ErrorDeLanzamiento> {
     ejecucion::ejecutar(plan)
+}
+
+/// Lo que [`ejecutar`] hace antes de abrir el proceso: crea las carpetas del plan y escribe sus
+/// archivos, creando la carpeta de cada uno si falta.
+///
+/// # Errors
+///
+/// Devuelve [`ErrorDeLanzamiento::Carpeta`] si no puede crear una carpeta o escribir un archivo.
+pub fn preparar(plan: &PlanDeLanzamiento) -> Result<(), ErrorDeLanzamiento> {
+    ejecucion::preparar(plan)
 }

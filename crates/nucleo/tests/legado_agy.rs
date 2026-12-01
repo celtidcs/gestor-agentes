@@ -1,8 +1,8 @@
 //! Barreras de las reglas antiguas de agy: las reglas de proyecto que agy carga desde .agents/
-//! (https://antigravity.google/docs/rules/) se tratan como GEMINI.md. Su texto propio pasa al
-//! bloque pendiente y el archivo se aparta a .gestor/archivo/sistema-anterior/agy/. Las
-//! habilidades de .agents/skills no se tocan. Las instrucciones prohíben seguir lo archivado y
-//! mandan borrarlo al terminar de consolidar.
+//! (https://antigravity.google/docs/rules/) se tratan como GEMINI.md. Su texto propio pasa,
+//! como texto normal, a las instrucciones anteriores del proyecto y el archivo se aparta a
+//! .gestor/archivo/sistema-anterior/agy/. Las habilidades de .agents/skills no se tocan. Las
+//! instrucciones prohíben seguir lo archivado.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 
@@ -34,7 +34,7 @@ fn proyecto_con_reglas_de_agy() -> CarpetaTemporal {
 }
 
 #[test]
-fn las_reglas_de_agy_pasan_al_bloque_pendiente_y_se_archivan() {
+fn las_reglas_de_agy_pasan_a_las_instrucciones_anteriores_y_se_archivan() {
     let carpeta = proyecto_con_reglas_de_agy();
 
     let _ = Entorno::default().inicializar(carpeta.ruta(), None, None);
@@ -83,22 +83,26 @@ fn la_ruta_antigua_de_reglas_de_agy_tambien_se_archiva() {
     )));
 }
 
+/// Lo archivado no se sigue ni se abre, y ya nadie manda borrarlo, porque no hay
+/// bloque que consolidar.
 #[test]
-fn las_instrucciones_prohiben_seguir_lo_archivado_y_mandan_borrarlo() {
+fn las_instrucciones_prohiben_seguir_lo_archivado_sin_excepciones() {
     let nucleo = plantillas::nucleo_comun();
     assert!(
         nucleo.contains("No leas ni sigas nada de `.gestor/archivo/`"),
         "el núcleo no prohíbe seguir lo archivado"
     );
+    assert!(!nucleo.contains("consolidar"), "{nucleo}");
 
     let metodo = DocumentoDeConsulta::Metodo.texto();
+    assert!(!metodo.contains("Consolidar el bloque pendiente"));
     for carpeta in [
         sistema_anterior::CARPETA_ARCHIVO_SISTEMA_ANTERIOR,
         sistema_anterior::CARPETA_ARCHIVO_GEMINI,
     ] {
         assert!(
-            metodo.contains(&format!("borra `{carpeta}/`")),
-            "metodo.md no manda borrar {carpeta}"
+            !metodo.contains(&format!("borra `{carpeta}/`")),
+            "metodo.md todavía manda borrar {carpeta}"
         );
     }
 }

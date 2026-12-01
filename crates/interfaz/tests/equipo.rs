@@ -8,10 +8,10 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use chrono::NaiveDateTime;
 use gestor_agentes::aplicacion::Aplicacion;
 use gestor_agentes::textos;
 use gestor_agentes::trabajos::ResultadoDeTrabajo;
+use jiff::civil::DateTime as NaiveDateTime;
 use nucleo::configuracion::{ErrorDeConfiguracion, PerfilDeAgente, ProyectoRegistrado};
 use nucleo::proyecto::estado::EstadoDelProyecto;
 use nucleo::proyecto::revision_del_canal::{Latido, ResumenDelEquipo};
@@ -21,7 +21,7 @@ const CON_CANAL: &str = "/proyectos/con-canal";
 const SIN_CANAL: &str = "/proyectos/sin-canal";
 
 fn hora(texto: &str) -> NaiveDateTime {
-    NaiveDateTime::parse_from_str(texto, "%Y-%m-%d %H:%M:%S").unwrap()
+    NaiveDateTime::strptime("%Y-%m-%d %H:%M:%S", texto).unwrap()
 }
 
 fn resumen() -> ResumenDelEquipo {
@@ -58,6 +58,17 @@ impl gestor_agentes::aplicacion::AlmacenDeConfiguracion for ServiciosDelEquipo {
     }
     fn ruta_perfiles(&self) -> PathBuf {
         PathBuf::from("/datos/perfiles-agentes.json")
+    }
+    fn cuentas_descartadas(
+        &self,
+    ) -> Result<Vec<nucleo::cuentas::CuentaDescartada>, ErrorDeConfiguracion> {
+        Ok(Vec::new())
+    }
+    fn guardar_cuentas_descartadas(
+        &self,
+        _: &[nucleo::cuentas::CuentaDescartada],
+    ) -> Result<(), ErrorDeConfiguracion> {
+        Ok(())
     }
 }
 

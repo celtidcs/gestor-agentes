@@ -10,6 +10,7 @@
 
 use crate::agentes::IdentidadAgente;
 use crate::instrucciones::formato::{self, FormatoDeTexto};
+use crate::instrucciones::migracion::HuellasDeParrafos;
 
 /// Nombre de la aplicación en los textos que genera.
 pub const NOMBRE_DE_LA_APLICACION: &str = "Gestor Agentes";
@@ -52,6 +53,7 @@ const LEGADO_CLAUDE_V1: &[u8] = include_bytes!("../plantillas/legado/claude-inst
 const LEGADO_GEMINI_V1: &[u8] = include_bytes!("../plantillas/legado/gemini-md-v1.md");
 const LEGADO_ZONA_DEL_PROYECTO: &[u8] = include_bytes!("../plantillas/legado/zona-del-proyecto.md");
 const LEGADO_ENCABEZADO: &[u8] = include_bytes!("../plantillas/legado/encabezado-legado.md");
+const HUELLAS_DE_PARRAFOS: &[u8] = include_bytes!("../plantillas/legado/huellas-de-parrafos.txt");
 const LEGADO_PUNTERO_MEMORIA: &[u8] =
     include_bytes!("../plantillas/legado/puntero-memoria-compartida.md");
 
@@ -118,8 +120,8 @@ impl EsqueletoGestor {
 pub enum DocumentoDeConsulta {
     /// Estándares de código: se lee antes de escribir, cambiar o revisar código.
     Codigo,
-    /// Bloque pendiente, control del proyecto, registro de funciones, documentación y
-    /// publicación.
+    /// Control del proyecto, registro de funciones, reglas aprendidas, autoexclusión,
+    /// documentación y publicación.
     Metodo,
     /// Puertas, mutaciones de control y registros: se lee antes de verificar o entregar.
     Verificacion,
@@ -185,14 +187,20 @@ pub fn encabezado_entorno() -> String {
     leer(ENCABEZADO_ENTORNO)
 }
 
-/// Encabezado del bloque pendiente de consolidar, con el marcador {{FECHA}}.
+/// Huellas de los párrafos de todas las plantillas de instrucciones que ha tenido la aplicación.
+#[must_use]
+pub fn huellas_de_parrafos_anteriores() -> HuellasDeParrafos {
+    HuellasDeParrafos::leer(&leer(HUELLAS_DE_PARRAFOS))
+}
+
+/// Encabezado del texto anterior del proyecto en su archivo propio, con el marcador {{FECHA}}.
 #[must_use]
 pub fn encabezado_pendiente() -> String {
     leer(ENCABEZADO_PENDIENTE)
 }
 
-/// Frase que presenta, dentro del bloque pendiente, la lista de archivos del sistema anterior
-/// llevados al archivo.
+/// Frase que presenta, en el archivo propio, la lista de archivos del sistema anterior llevados
+/// al archivo.
 #[must_use]
 pub fn aviso_archivados() -> String {
     leer(AVISO_ARCHIVADOS)

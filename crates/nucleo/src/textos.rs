@@ -4,7 +4,7 @@
 //! texto; cuando uno repite una frase de aquí, la toma de aquí.
 //!
 //! No están aquí los textos que se escriben dentro de los archivos de los proyectos (plantillas,
-//! .gitignore, bloque pendiente): son contenido de esos archivos, no mensajes al usuario.
+//! .gitignore, instrucciones anteriores del proyecto): son contenido de esos archivos, no mensajes al usuario.
 
 // Estados de un proyecto en la lista.
 
@@ -147,6 +147,21 @@ pub const CAMBIO_REPOSITORIO_CREADO: &str = "repositorio git creado";
 /// Cambio: archivo fuera del proyecto sustituido por otro, con copia del anterior.
 pub const CAMBIO_SUSTITUIDO: &str = "sustituido";
 
+/// Cambio: renombrado.
+pub const CAMBIO_RENOMBRADO: &str = "renombrado";
+
+/// Detalle de un archivo renombrado: de dónde viene.
+#[must_use]
+pub fn renombrado_desde(antes: &str) -> String {
+    format!("antes {antes}")
+}
+
+/// Aviso de que no se ha renombrado porque ya existe el nombre nuevo.
+#[must_use]
+pub fn renombrado_imposible(antes: &str, ahora: &str) -> String {
+    format!("{antes} no se ha renombrado a {ahora} porque ya existe: revisad cuál se conserva")
+}
+
 /// Descripción de un cambio: se ha borrado algo que ya no se usa.
 pub const CAMBIO_BORRADO: &str = "borrado, porque ya no se usa";
 
@@ -191,13 +206,17 @@ pub fn carpeta_inexistente(carpeta: &str) -> String {
 #[must_use]
 pub fn marcas_danadas(archivo: &str, archivo_propio: &str) -> String {
     format!(
-        "{archivo} tenía las marcas de región dañadas; su texto entero pasa al bloque pendiente de {archivo_propio}."
+        "{archivo} tenía las marcas de región dañadas; su texto entero pasa a {archivo_propio}, como texto del proyecto."
     )
 }
 
-/// Detalle de la creación del archivo propio con un bloque pendiente.
+/// Detalle de la creación del archivo propio con el texto de las instrucciones anteriores.
 pub const DETALLE_PROPIO_CON_PENDIENTE: &str =
-    "lleva un bloque pendiente de consolidar con el texto propio de los archivos de instrucciones anteriores";
+    "lleva el texto propio de los archivos de instrucciones anteriores";
+
+/// Detalle de la resolución de un bloque pendiente de una versión anterior.
+pub const DETALLE_LEGADO_RESUELTO: &str =
+    "el bloque pendiente de consolidar pasa a texto normal, sin lo que era de la aplicación";
 
 /// Aviso de lo archivado del sistema anterior cuando el archivo propio ya existía. `archivados`
 /// son pares de ruta de origen y de destino.
@@ -293,6 +312,20 @@ pub fn apartados_anadidos(apartados: &[&str]) -> String {
 
 /// settings.local.json de Claude Code no es un objeto JSON.
 pub const PERMISOS_NO_ES_OBJETO: &str = "no es un objeto JSON";
+
+/// La clave hooks (o hooks.Stop) de settings.local.json no tiene la forma de Claude Code.
+pub const GANCHOS_SIN_OBJETO: &str = "la clave hooks no es un objeto o hooks.Stop no es una lista";
+
+/// Detalle del cambio: se añade el gancho Stop que pasa el vigilante.
+pub const DETALLE_GANCHO: &str =
+    "gancho Stop de Claude Code: al terminar cada turno pasa el vigilante con --gancho";
+
+/// La clave claudeMdExcludes de settings.local.json no es una lista.
+pub const EXCLUSIONES_SIN_LISTA: &str = "la clave claudeMdExcludes no es una lista";
+
+/// Detalle del cambio: se excluye el CLAUDE.md de la carpeta superior para Claude Code.
+pub const DETALLE_EXCLUSIONES: &str =
+    "Claude Code no carga el CLAUDE.md de la carpeta superior: sus normas ya van en AGENTS.md";
 
 /// La clave «permissions» de settings.local.json no es un objeto.
 pub const PERMISOS_SIN_OBJETO_DE_PERMISOS: &str = "«permissions» no es un objeto";

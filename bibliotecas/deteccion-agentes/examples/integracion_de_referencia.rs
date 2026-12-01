@@ -1,6 +1,6 @@
 //! Integración de referencia de deteccion-agentes en un programa.
 //!
-//! Es la forma única de conectar la biblioteca que describe documentacion/norma-de-integracion.md.
+//! Es la forma única de conectar la biblioteca, la que siguen todos los programas que la usan.
 //! El módulo cuentas_de_agentes se copia en el programa y se adapta el tipo de las cuentas
 //! manuales a las preferencias del programa. Cargo compila este ejemplo, lo revisa con clippy y
 //! ejecuta sus pruebas con cargo test, así que la plantilla no puede quedarse atrás respecto de
@@ -149,7 +149,7 @@ fn main() {
     );
 }
 
-/// Las pruebas mínimas que la norma exige a toda integración. Trabajan en carpetas temporales
+/// Las pruebas mínimas que debe tener toda integración. Trabajan en carpetas temporales
 /// propias y no leen la carpeta personal ni las variables reales.
 #[cfg(test)]
 mod pruebas {

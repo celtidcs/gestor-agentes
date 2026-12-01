@@ -93,19 +93,19 @@ impl Momento {
         format!("{:04}-{:02}-{:02}", self.anio, self.mes, self.dia)
     }
 
-    /// El mismo momento como fecha y hora de chrono, para calcular cuánto ha pasado desde otro.
+    /// El mismo momento como fecha y hora civil de jiff, para calcular cuánto ha pasado desde otro.
     #[must_use]
-    pub fn como_fecha_y_hora(&self) -> Option<chrono::NaiveDateTime> {
-        chrono::NaiveDate::from_ymd_opt(
-            i32::from(self.anio),
-            u32::from(self.mes),
-            u32::from(self.dia),
-        )?
-        .and_hms_opt(
-            u32::from(self.hora),
-            u32::from(self.minuto),
-            u32::from(self.segundo),
+    pub fn como_fecha_y_hora(&self) -> Option<jiff::civil::DateTime> {
+        jiff::civil::DateTime::new(
+            i16::try_from(self.anio).ok()?,
+            entero(self.mes)?,
+            entero(self.dia)?,
+            entero(self.hora)?,
+            entero(self.minuto)?,
+            entero(self.segundo)?,
+            0,
         )
+        .ok()
     }
 
     /// Marca «yyyyMMdd-HHmmss» del nombre de un respaldo o un archivado; ordena cronológicamente.
@@ -168,12 +168,11 @@ pub struct RelojDelSistema;
 
 impl Reloj for RelojDelSistema {
     fn ahora(&self) -> Momento {
-        use chrono::{Datelike, Timelike};
-        let ahora = chrono::Local::now();
-        // chrono garantiza mes, día, hora, minuto y segundo dentro de rango; el segundo intercalar
-        // (60) se recorta a 59. Un año fuera de u16 no es representable y se trata igual.
+        let ahora = jiff::ZonedDateTime::now();
+        // jiff garantiza mes, día, hora, minuto y segundo dentro de rango y nunca da el segundo
+        // intercalar (60). Un año negativo no es representable y se trata como fuera de rango.
         let anio = u16::try_from(ahora.year()).unwrap_or(u16::MAX);
-        let segundo = ahora.second().min(59);
+        let segundo = ahora.second();
         Momento::new(
             anio,
             octeto(ahora.month()),
@@ -186,7 +185,12 @@ impl Reloj for RelojDelSistema {
     }
 }
 
-/// Convierte un campo de fecha de chrono, que siempre cabe, en octeto.
-fn octeto(valor: u32) -> u8 {
+/// Convierte un campo de fecha de jiff, que siempre cabe, en octeto.
+fn octeto(valor: i8) -> u8 {
     u8::try_from(valor).unwrap_or(u8::MAX)
+}
+
+/// Convierte un campo del momento en el entero con signo que pide jiff.
+fn entero(valor: u8) -> Option<i8> {
+    i8::try_from(valor).ok()
 }

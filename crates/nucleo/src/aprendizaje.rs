@@ -1,4 +1,4 @@
-//! Aprendizaje común entre proyectos (órdenes del Director del 2026-11-18).
+//! Aprendizaje común entre proyectos.
 //!
 //! Las soluciones comprobadas en un proyecto se guardan como fichas en aprendizaje-comun/, en la
 //! raíz del repositorio de Gestor Agentes, y viajan dentro del ejecutable. Al preparar cada

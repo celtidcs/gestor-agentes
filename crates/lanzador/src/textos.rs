@@ -54,6 +54,13 @@ pub(crate) const fn donde_se_busco(herramienta: Herramienta, sistema: Sistema) -
     }
 }
 
+/// Aviso en la terminal de Codex cuando la carpeta de su cuenta tiene una ruta tan larga que
+/// Codex no puede conectar con su servicio de fondo.
+pub const AVISO_DE_CUENTA_CODEX_CON_RUTA_LARGA: &str = "Gestor Agentes: la carpeta de esta \
+cuenta de Codex tiene una ruta demasiado larga para el servicio de fondo de Codex, que no podrá \
+arrancar. Sin él, el vigilante del canal no puede entregar avisos a esta sesión. Mueve la cuenta a \
+una carpeta con una ruta más corta y cámbiala en la pestaña Agentes.";
+
 /// Detalle del error cuando el perfil de Programator no tiene ejecutable.
 pub(crate) const PROGRAMATOR_SIN_EJECUTABLE: &str = "falta la ruta del ejecutable de Programator";
 

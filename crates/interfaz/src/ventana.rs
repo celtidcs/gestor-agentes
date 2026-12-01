@@ -33,6 +33,7 @@ enum Orden {
     EditarRuta(usize, String),
     Examinar(usize),
     BusquedaAutomatica(usize),
+    QuitarAgente(usize),
     GuardarRutas,
     BuscarDeNuevo,
     AnadirCuenta(HerramientaDelPerfil),
@@ -99,6 +100,10 @@ impl Ventana {
             Orden::Examinar(indice) => self.aplicacion.pedir_ejecutable(indice),
             Orden::BusquedaAutomatica(indice) => {
                 self.aplicacion.busqueda_automatica(indice);
+                None
+            }
+            Orden::QuitarAgente(indice) => {
+                self.aplicacion.pedir_quitar_agente(indice);
                 None
             }
             Orden::GuardarRutas => self.aplicacion.guardar_rutas(),
@@ -338,8 +343,9 @@ impl Ventana {
                     .color(tema::TEXTO_SECUNDARIO),
             );
         }
-        ui.label("");
-        ui.label("");
+        for _ in 0..tema::COLUMNAS_DE_ACCION_DE_AGENTES {
+            ui.label("");
+        }
         ui.end_row();
 
         for (indice, perfil) in self.aplicacion.perfiles().iter().enumerate() {
@@ -381,6 +387,15 @@ impl Ventana {
                 .clicked()
             {
                 ordenes.push(Orden::BusquedaAutomatica(indice));
+            }
+            if ui
+                .add_enabled(
+                    edicion,
+                    egui::Button::new(RichText::new(textos::BOTON_QUITAR_AGENTE).color(tema::ROJO)),
+                )
+                .clicked()
+            {
+                ordenes.push(Orden::QuitarAgente(indice));
             }
             ui.end_row();
         }
@@ -475,8 +490,10 @@ fn boton(ui: &mut egui::Ui, texto: &str, color: Color32, activo: bool) -> bool {
     ui.add_enabled(activo, boton).clicked()
 }
 
-impl eframe::App for Ventana {
-    fn logic(&mut self, _contexto: &egui::Context, _marco: &mut eframe::Frame) {
+impl Ventana {
+    /// Lo que se hace antes de pintar cada fotograma: entrega los avisos del arranque y recoge
+    /// los resultados del hilo de trabajo. La llaman la ventana real y la inspección.
+    pub fn recoger(&mut self) {
         self.avisos.entregar(&mut self.aplicacion);
         loop {
             match self.trabajador.recoger() {
@@ -492,7 +509,9 @@ impl eframe::App for Ventana {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _marco: &mut eframe::Frame) {
+    /// Pinta la ventana entera en `ui` y aplica lo que el usuario haya pedido. La llaman la
+    /// ventana real y la inspección, que así ve exactamente lo mismo.
+    pub fn dibujar(&mut self, ui: &mut egui::Ui) {
         let mut ordenes = Vec::new();
         egui::CentralPanel::default()
             .frame(
@@ -517,8 +536,39 @@ impl eframe::App for Ventana {
                 });
             });
         self.dialogo(ui.ctx(), &mut ordenes);
+        // Lo pedido cambia el estado después de pintar: sin otro fotograma, un diálogo recién
+        // abierto o una fila recién elegida no se verían hasta el siguiente movimiento del ratón.
+        if !ordenes.is_empty() {
+            ui.ctx().request_repaint();
+        }
         for orden in ordenes {
             self.aplicar(orden);
         }
+    }
+
+    /// El estado de la aplicación que pinta la ventana, para la inspección.
+    #[must_use]
+    pub const fn aplicacion(&self) -> &Aplicacion {
+        &self.aplicacion
+    }
+
+    /// Nombre de la pestaña visible, para la inspección.
+    #[must_use]
+    pub const fn pestana_visible(&self) -> &'static str {
+        match self.pestana {
+            Pestana::Proyectos => "proyectos",
+            Pestana::Agentes => "agentes",
+            Pestana::Instrucciones => "instrucciones",
+        }
+    }
+}
+
+impl eframe::App for Ventana {
+    fn logic(&mut self, _contexto: &egui::Context, _marco: &mut eframe::Frame) {
+        self.recoger();
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _marco: &mut eframe::Frame) {
+        self.dibujar(ui);
     }
 }

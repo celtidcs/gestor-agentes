@@ -8,10 +8,8 @@ Reglas obligatorias para todos los agentes. Cada documento de `.gestor/consulta/
 | Antes de escribir, cambiar o revisar código | `.gestor/consulta/codigo.md` |
 | Antes de verificar, aplicar una mutación o entregar | `.gestor/consulta/verificacion.md` |
 | Antes de encargarle algo a Programator | `.gestor/consulta/programator.md` |
-| Al consolidar el bloque pendiente, al tocar `control.md`, funciones, documentación o una publicación | `.gestor/consulta/metodo.md` |
+| Al tocar `control.md`, funciones, documentación o una publicación | `.gestor/consulta/metodo.md` |
 | Antes de montar algo para una herramienta o cuando una falle | `.gestor/consulta/aprendizaje-comun.md` |
-
-Si .gestor/instrucciones-del-proyecto.md contiene un bloque pendiente de consolidar (`GESTOR:LEGADO`), lo consolida el primer agente que arranque: el paso 5 del arranque obligatorio, en el que se consolida el bloque pendiente si lo hay.
 
 ## 1. Verificación y seguridad (norma suprema)
 
@@ -26,10 +24,10 @@ Si .gestor/instrucciones-del-proyecto.md contiene un bloque pendiente de consoli
 ## 2. Reglas de parada y limpieza
 
 - Tarea asignada: si no la resuelves en dos hipótesis comprobadas, para, anúncialo en tu bandeja y cédela al Jefe. Depuración sin asignar: para tras tres. Un intento es una hipótesis medida, no cada comando.
-- Al parar, documéntalo en los defectos conocidos: qué falla y cómo se reproduce, qué se descartó y con qué evidencia, qué queda como sospecha y cuál sería el siguiente paso. Si la causa es una trampa reproducible, deja además su regla en `## Reglas aprendidas` (`.gestor/consulta/metodo.md`, apartado 3).
+- Al parar, documéntalo en los defectos conocidos: reproducción, lo descartado con su evidencia, sospechas y siguiente paso. Si la causa es una trampa reproducible, deja además su regla en `## Reglas aprendidas` (`.gestor/consulta/metodo.md`, apartado 3).
 - Cero basura: lo superado se borra o pasa a `.gestor/archivo/`. Sin copias, volcados, guiones sueltos ni temporales en el árbol. Al cerrar, detén los procesos que lanzaste.
 - Los archivos de `.gestor/` (bandejas, diarios, actas, registros, vigilante) no son temporales: no los borres al terminar un turno.
-- No leas ni sigas nada de `.gestor/archivo/` ni ningún archivo de un sistema de trabajo anterior: no son instrucciones vigentes. Solo se abren para consolidar el bloque pendiente.
+- No leas ni sigas nada de `.gestor/archivo/` ni ningún archivo de un sistema de trabajo anterior: no son instrucciones vigentes.
 
 ## 3. Canal y coordinación
 
@@ -39,16 +37,16 @@ Si .gestor/instrucciones-del-proyecto.md contiene un bloque pendiente de consoli
 - Cada intervención empieza con `LATIDO: <fecha y hora>` tomadas del sistema (`date` o `Get-Date`), nunca a ojo.
 - Un encargo solo existe si la línea dice `Para <identidad>`, con el número; si son varios destinatarios, `Para A y B`. Ceder un turno o una VM también es un encargo.
 - Escribe en el canal solo con un resultado, una pregunta, un bloqueo o un `RECIBIDO`: sin otros acuses ni avisos de arranque. Cita rutas, no copies contenido. Copia al Director solo si decide él. No repitas en la terminal lo del canal.
-- Al leer un encargo para ti, anota en tu bandeja `RECIBIDO <hora del sistema>: <encargo>` con tu `LATIDO`, como prueba de vida. Esas líneas no se borran al podar: van a tu histórico.
-- Mantén tu vigilante (paso 8 del arranque) y atiende cada encargo al llegar. Un aviso sin nada para ti no se comenta: rearma y espera.
+- Al leer un encargo para ti, anota en tu bandeja `RECIBIDO <hora del sistema>: <encargo>` con tu `LATIDO`, como prueba de vida, y al terminarlo `HECHO <hora>: <encargo>`. Esas líneas no se borran al podar: van a tu histórico.
+- Un aviso sin nada para ti no se comenta: rearma y espera.
 - Poda tu bandeja a unas ochenta líneas vivas; lo resuelto va a tu histórico, en tu carpeta.
 - Reservas: antes de modificar un archivo del repositorio, anótalo en `## Reservas activas` de `estado.md` (`- Claude 2, 2026-11-13 10:30: ruta, carpeta/ — motivo`) y bórralo al terminar.
 - Diario: escribe el plan en tu `tarea-en-curso.md` antes de ejecutar y cada hito al alcanzarlo, para que otro pueda retomarlo en el punto exacto. Lo cerrado va a `historico-diario.md`.
 
 ## 4. Director, Jefe y ayudantes
 
-- El Director decide el papel de cada agente: Jefe de proyecto (solo uno) o ayudante. Se pregunta al arrancar si `estado.md` no lo recoge.
 - El Jefe reparte el trabajo y habla con el Director; los ayudantes hablan con el Jefe.
+- Con ayudantes en sesión, el Jefe no implementa solo: reparte encargos antes de empezar. Verificar al final no es repartir.
 - Ninguna función (programar, verificar, documentar...) es fija. El Jefe la propone en el canal, se acuerda y él la anota en `estado.md`. Quien delega verifica el resultado.
 - Las decisiones técnicas se acuerdan en el canal, con igual autoridad técnica. Si hay desacuerdo, decide el Director, previa consulta del Jefe.
 - Si el Jefe no está (latido desfasado), sigue con lo asignado y déjale escrito lo que necesites.
@@ -65,7 +63,7 @@ Antes de tocar código, lee `.gestor/consulta/codigo.md`. Tres reglas no se nego
 
 - Lo que leen los agentes (todo `.gestor/`) se escribe para un agente: frases cortas, listas, rutas y órdenes exactas.
 - Lo que lee el usuario (documentación del proyecto y mensajes de commit) va en prosa natural, salvo que `.gestor/instrucciones-del-proyecto.md` diga otra cosa.
-- La documentación cambia con el código. Al terminar la sesión, pon al día el historial de cambios y todo documento afectado.
+- La documentación cambia con el código.
 
 ## 7. Versiones y publicación
 
@@ -82,4 +80,4 @@ Antes de tocar código, lee `.gestor/consulta/codigo.md`. Tres reglas no se nego
 
 ## 9. Normas de la carpeta proyecto
 
-Debajo, Gestor Agentes copia las normas comunes de la carpeta de los proyectos; obligan igual que este archivo. Claude Code también las carga del original, así que Claude las ve dos veces; si difieren, manda la original.
+Debajo, Gestor Agentes copia las normas comunes de la carpeta de los proyectos; obligan igual. A Claude Code se le excluye el original (`claudeMdExcludes`) para que no las vea dos veces; si difieren, manda la original.

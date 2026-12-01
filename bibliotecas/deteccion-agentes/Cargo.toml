@@ -1,6 +1,6 @@
 [package]
 name = "deteccion-agentes"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Busca en el equipo las cuentas de los agentes de programación de consola (Claude Code, Codex CLI y Antigravity CLI) y dice dónde se registra un servidor MCP en cada una y cómo abrir su consola con ella."
 authors = ["celtidcs <261796974+celtidcs@users.noreply.github.com>"]
@@ -15,8 +15,9 @@ publish = false
 # Solo usa la biblioteca estándar.
 [dependencies]
 
-# La integración de referencia de documentacion/norma-de-integracion.md. Con test = true,
-# cargo test ejecuta también sus pruebas, así que la plantilla no puede quedarse atrás.
+# La integración de referencia, la que copian los programas que usan la biblioteca. Con
+# test = true, cargo test ejecuta también sus pruebas, así que la plantilla no puede quedarse
+# atrás.
 [[example]]
 name = "integracion_de_referencia"
 test = true

@@ -7,7 +7,7 @@ use canal::contrato::{
     claves_de_vivo, CARPETA_GESTOR, ETIQUETA_DE_ENCARGO, EXTENSION_DEL_CANAL,
     SEPARADOR_DE_ETIQUETAS,
 };
-use chrono::{NaiveDateTime, NaiveTime};
+use jiff::civil::{DateTime as NaiveDateTime, Time as NaiveTime};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -93,9 +93,8 @@ pub fn ultimo_acuse(bandeja: &str) -> Option<NaiveDateTime> {
         };
         let hora = hora_completa(resto).or_else(|| {
             let hora =
-                NaiveTime::parse_from_str(resto.get(..LARGO_DE_LA_HORA)?, FORMATO_DE_LA_HORA)
-                    .ok()?;
-            Some(fecha_del_latido?.and_time(hora))
+                NaiveTime::strptime(FORMATO_DE_LA_HORA, resto.get(..LARGO_DE_LA_HORA)?).ok()?;
+            Some(NaiveDateTime::from_parts(fecha_del_latido?, hora))
         });
         ultimo = ultimo.max(hora);
     }
@@ -104,7 +103,7 @@ pub fn ultimo_acuse(bandeja: &str) -> Option<NaiveDateTime> {
 
 /// Fecha y hora completas al principio del acuse, si las tiene.
 fn hora_completa(resto: &str) -> Option<NaiveDateTime> {
-    NaiveDateTime::parse_from_str(resto.get(..LARGO_DEL_ACUSE)?, FORMATO_DEL_ACUSE).ok()
+    NaiveDateTime::strptime(FORMATO_DEL_ACUSE, resto.get(..LARGO_DEL_ACUSE)?).ok()
 }
 
 /// Encargos que avisos.log anota después de `desde` (segundos desde 1970), o todos si no hay

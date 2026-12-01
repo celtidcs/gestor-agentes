@@ -2,23 +2,6 @@
 
 Documento de consulta de `AGENTS.md`. Lo escribe Gestor Agentes en cada lanzamiento; no lo edites. Cada apartado dice cuándo se lee. Sus reglas obligan igual que `AGENTS.md`.
 
-## 0. Consolidar el bloque pendiente
-
-**Cuándo:** al arrancar, si `.gestor/instrucciones-del-proyecto.md` tiene un bloque entre marcas `GESTOR:LEGADO`. Lo hace el primer agente que arranque, antes de cualquier otro trabajo.
-
-1. Resérvalo en `estado.md`. Si ya lo ha reservado otro, no lo toques.
-2. Revísalo regla por regla:
-   - Lo que ya dicen `AGENTS.md` o las normas de la carpeta proyecto: se descarta.
-   - Lo particular del proyecto que siga vigente: se queda en ese archivo, redactado como una regla para todos los agentes.
-   - Lo que contradiga el núcleo: no lo descartes por tu cuenta, porque pudo ser una orden del Director. Pregúntaselo a través del Jefe.
-3. Si el bloque cita archivos del sistema anterior llevados a `.gestor/archivo/`, mira si guardan una tarea viva y trasládala a tu diario y a `estado.md`.
-4. Al terminar, ya rescatado lo vivo:
-   - borra el bloque con sus marcas;
-   - borra `.gestor/archivo/sistema-anterior/` y borra `.gestor/archivo/canal-gemini-antiguo/`, los que llevó allí Gestor Agentes, para que no quede lastre;
-   - libera la reserva y anota en tu diario qué conservaste, qué descartaste y qué borraste.
-
-La copia exacta de los CLAUDE.md y AGENTS.md anteriores sigue en `.gestor/respaldos/`.
-
 ## 1. Contenido de `.gestor/control.md`
 
 **Cuándo:** al crear `.gestor/control.md` o al ponerlo al día.
@@ -116,6 +99,22 @@ Si el proyecto tiene la estructura anterior (`documentation/` con nombres en ing
 - El historial de cambios y los defectos conocidos se publican solo en una redacción para el usuario, sin atribuciones internas.
 - El historial de git interno no se publica sin filtrar: se construye un árbol curado con historia propia.
 
+Cómo se prepara lo que se publica:
+- Sale siempre de una carpeta `publicacion/` en la raíz del proyecto, que git ignora y que lleva dentro su propio historial, el del repositorio público. Nunca se publica desde el repositorio interno.
+- La genera una herramienta de exportación versionada en el proyecto, a partir de la etiqueta. No se limpia a mano.
+- La herramienta se para si encuentra rastros internos: códigos de tarea, rutas del equipo, referencias a `.gestor`, nombres de agentes fuera de lo que es producto. La lista de rastros vive en un archivo de configuración, no en su código.
+- Lo inofensivo se limpia en el original, para que salga ya limpio. Lo que solo sirve al desarrollo interno va en archivos propios, que la herramienta deja fuera.
+
+Auditoría previa a cada publicación, por un agente distinto del que implementó, sobre `publicacion/`:
+- Código: cada pieza se juzga por lo que hace, no por su longitud.
+  - Responsabilidades: si mezcla decidir con leer o escribir, o hace dos tareas distintas.
+  - Valores incrustados: si lleva algo que debería estar en la configuración o en una constante con nombre y origen.
+  - Duplicados: si repite lógica que debería estar en un solo sitio.
+  - SOLID: si depende de piezas concretas donde haría falta un rasgo o interfaz, o si tiene tipos que hay que tocar con cada caso nuevo en lugar de ampliarlos.
+- Documentación: cada documento de usuario se lee entero y cada afirmación se contrasta con el código, no solo se buscan palabras. Tiene que estar al día, ser veraz y estar en prosa natural, con el formato que fijen las instrucciones del proyecto.
+- Los commits que solo cambian documentación también se verifican.
+- Después se pasan las cuatro puertas sobre `publicacion/` en todas las plataformas.
+
 Antes de pedir la autorización:
 1. Fija el candidato con su huella: la suma sha256 de lo que se publicaría y el commit del que sale.
 2. El Director hace su prueba humana: lo usa como lo usaría alguien que lo recibe.
@@ -130,4 +129,4 @@ Antes de pedir la autorización:
 - Un experimento que deja estado fuera del proyecto (configuración de una herramienta, procesos, archivos) se anuncia en tu bandeja antes y se deshace al terminar.
 - Un hecho que se escribe en instrucciones permanentes lleva el archivo y la línea de donde sale.
 - En una revisión independiente, tus resultados no van a un archivo que el otro revisor tenga que leer antes de terminar la suya.
-- Si la herramienta detiene tu vigilante, vuelve a lanzarlo (paso 8 del arranque).
+- Si la herramienta detiene tu vigilante, vuelve a lanzarlo (paso 7 del arranque).

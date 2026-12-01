@@ -1,5 +1,4 @@
-//! Barreras de la lectura de encargos (criterios V1 y V3 de la 3.6.0). Los casos salen de los
-//! fallos vistos en la 3.5.1.
+//! Barreras de la lectura de encargos. Los casos salen de los fallos vistos en la 3.5.1.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, missing_docs)]
 

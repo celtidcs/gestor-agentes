@@ -90,7 +90,7 @@ fn codex_terminal_en_windows_abre_powershell_con_identidad_codex_home_y_argument
         "{}; $env:GESTOR_AGENTE = 'Codex 2'; $env:GESTOR_PROYECTO = '/proyectos/Demo'; $env:CODEX_HOME = '/cfg/codex2'; \
          Set-Location -LiteralPath '/proyectos/Demo'; \
          if (Test-Path -LiteralPath '.gestor\\vigilante\\gestor-vigilante.exe') {{ Start-Process -FilePath '.gestor\\vigilante\\gestor-vigilante.exe' -ArgumentList \"--persistente --entrega codex --desde-terminal $PID\" -WindowStyle Hidden }}; \
-         & '{}' {VARIABLES_CODEX_POWERSHELL} '-c' 'project_doc_max_bytes=65536' '-s' 'workspace-write' '-a' 'never' '-c' 'sandbox_workspace_write.network_access=true' '-c' 'features.prefer_mxc=true'; \
+         & '{}' {VARIABLES_CODEX_POWERSHELL} '-c' 'project_doc_max_bytes=65536' '-s' 'workspace-write' '-a' 'never' '-c' 'sandbox_workspace_write.network_access=true' '-c' 'features.prefer_mxc=true' '-c' 'allow_login_shell=false'; \
          {FINAL_POWERSHELL}",
         cabecera_powershell("Codex 2 · Demo"),
         texto(&codex)
@@ -321,19 +321,98 @@ fn gemini_terminal_sin_proyecto_de_agy_para_la_carpeta_lo_crea() {
     assert!(!guion.contains("'--project'"), "{guion}");
 }
 
-#[test]
-fn gemini_terminal_con_los_proyectos_de_agy_ilegibles_no_se_lanza() {
-    let agy = agy_de_localappdata();
-    let mut entorno = EntornoDeEnsayo::default().con_archivo(agy);
+/// Entorno de agy en Windows con los proyectos ilegibles y estos id.
+fn agy_ilegible(ids: &[&str]) -> EntornoDeEnsayo {
+    let mut entorno = EntornoDeEnsayo::default().con_archivo(agy_de_localappdata());
     entorno.datos_locales = Some(PathBuf::from(r"C:\Users\u\AppData\Local"));
     entorno.proyectos_agy_ilegibles = true;
+    entorno.ids_agy = ids.iter().map(|id| (*id).to_owned()).collect();
+    // El mismo agy en ~/.local/bin, para los planes de Linux.
+    entorno.personal = Some(PathBuf::from("/home/u"));
+    entorno.con_archivo(
+        PathBuf::from("/home/u")
+            .join(".local")
+            .join("bin")
+            .join("agy"),
+    )
+}
+
+/// Carpeta de Gemini 1 dentro de .gestor del proyecto de la petición.
+fn carpeta_de_gemini1(p: &lanzador::PeticionDeLanzamiento) -> PathBuf {
+    p.carpeta_proyecto.join(".gestor").join("gemini1")
+}
+
+#[test]
+fn gemini_con_los_proyectos_ilegibles_se_abre_nuevo_y_anota_los_que_hay() {
     let p = peticion_agy();
-    match lanzador::planificar(&p, Sistema::Windows, &entorno) {
-        Err(ErrorDeLanzamiento::SinProyectoDeAgy { carpeta }) => {
-            assert_eq!(carpeta, p.carpeta_proyecto);
-        }
-        otro => panic!("se esperaba SinProyectoDeAgy y se obtuvo {otro:?}"),
-    }
+    let plan = plan(&p, Sistema::Windows, &agy_ilegible(&["a", "b"]));
+    let guion = guion_powershell(&plan);
+    assert!(guion.contains("'--new-project'"), "{guion}");
+    assert!(!guion.contains("'--project'"), "{guion}");
+    assert!(!guion.contains("Write-Warning"), "{guion}");
+    let carpeta = carpeta_de_gemini1(&p);
+    assert_eq!(
+        plan.archivos_a_escribir,
+        vec![
+            (carpeta.join("agy-proyectos-antes.txt"), "a\nb\n".to_owned()),
+            (carpeta.join("agy-proyecto.txt"), String::new()),
+        ]
+    );
+}
+
+#[test]
+fn gemini_con_los_proyectos_ilegibles_adopta_el_unico_nuevo() {
+    let p = peticion_agy();
+    let carpeta = carpeta_de_gemini1(&p);
+    let entorno = agy_ilegible(&["a", "b", "nuevo"])
+        .con_texto(carpeta.join("agy-proyectos-antes.txt"), "a\nb\n");
+    let plan = plan(&p, Sistema::Windows, &entorno);
+    let guion = guion_powershell(&plan);
+    assert!(guion.contains("'--project' 'nuevo'"), "{guion}");
+    assert!(!guion.contains("'--new-project'"), "{guion}");
+    assert_eq!(
+        plan.archivos_a_escribir,
+        vec![(carpeta.join("agy-proyecto.txt"), "nuevo\n".to_owned())]
+    );
+}
+
+#[test]
+fn gemini_con_el_proyecto_adoptado_lo_usa_sin_anotar() {
+    let p = peticion_agy();
+    let carpeta = carpeta_de_gemini1(&p);
+    let entorno = agy_ilegible(&["a", "suyo", "otro"])
+        .con_texto(carpeta.join("agy-proyecto.txt"), "suyo\n")
+        .con_texto(carpeta.join("agy-proyectos-antes.txt"), "a\n");
+    let plan = plan(&p, Sistema::Linux, &entorno);
+    let guion = guion_bash(&plan);
+    assert!(guion.contains("'--project' 'suyo'"), "{guion}");
+    assert!(plan.archivos_a_escribir.is_empty());
+}
+
+#[test]
+fn gemini_con_varios_proyectos_nuevos_avisa_y_no_adivina() {
+    let p = peticion_agy();
+    let carpeta = carpeta_de_gemini1(&p);
+    let entorno =
+        agy_ilegible(&["a", "n1", "n2"]).con_texto(carpeta.join("agy-proyectos-antes.txt"), "a\n");
+    let guion = guion_powershell(&plan(&p, Sistema::Windows, &entorno));
+    assert!(guion.contains("'--new-project'"), "{guion}");
+    assert!(
+        !guion.contains("'n1'") && !guion.contains("'n2'"),
+        "{guion}"
+    );
+    assert!(guion.contains("Write-Warning 'Gestor Agentes: "), "{guion}");
+    let bash = guion_bash(&plan(&p, Sistema::Linux, &entorno));
+    assert!(bash.contains("printf '%s\\n' 'Gestor Agentes: "), "{bash}");
+}
+
+#[test]
+fn gemini_sin_identidad_valida_se_abre_nuevo_sin_anotar() {
+    let mut p = peticion_agy();
+    p.identidad = "sin numero".to_owned();
+    let plan = plan(&p, Sistema::Windows, &agy_ilegible(&["a"]));
+    assert!(guion_powershell(&plan).contains("'--new-project'"));
+    assert!(plan.archivos_a_escribir.is_empty());
 }
 
 #[test]
@@ -510,4 +589,23 @@ fn codex_cuenta_por_defecto_quita_codex_home() {
         .contains("Remove-Item -LiteralPath 'Env:CODEX_HOME' -ErrorAction SilentlyContinue; "));
     assert!(guion_bash(&linux).starts_with("unset CODEX_HOME; "));
     assert!(windows.carpetas_a_crear.is_empty());
+}
+
+#[test]
+fn preparar_escribe_la_anotacion_de_agy_creando_su_carpeta() {
+    let temporal = comun::CarpetaTemporal::nueva("preparar-agy");
+    let mut p = peticion_agy();
+    p.carpeta_proyecto = temporal.ruta().to_path_buf();
+    let carpeta = carpeta_de_gemini1(&p);
+    let entorno =
+        agy_ilegible(&["a", "b"]).con_texto(carpeta.join("agy-proyectos-antes.txt"), "a\n");
+    let plan = plan(&p, Sistema::Windows, &entorno);
+    assert!(!carpeta.exists());
+
+    lanzador::preparar(&plan).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(carpeta.join("agy-proyecto.txt")).unwrap(),
+        "b\n"
+    );
 }

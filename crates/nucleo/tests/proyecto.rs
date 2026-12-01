@@ -90,14 +90,14 @@ fn proyecto_vacio_recibe_el_archivo_unico_y_lo_demas_canonico() {
         PROPIO,
         ".gitignore",
         ".gestor/canal/estado.md",
-        ".gestor/canal/claude.md",
+        ".gestor/canal/claude1.md",
         ".gestor/canal/claude2.md",
-        ".gestor/canal/codex.md",
-        ".gestor/canal/gemini.md",
+        ".gestor/canal/codex1.md",
+        ".gestor/canal/gemini1.md",
         ".gestor/claude2/tarea-en-curso.md",
         ".gestor/claude2/verificaciones.md",
         ".gestor/claude2/funciones.md",
-        ".gestor/gemini/funciones.md",
+        ".gestor/gemini1/funciones.md",
         ".gestor/ordenes-del-director.md",
         registro_de_huellas::RUTA_RELATIVA,
     ]) {
@@ -269,7 +269,11 @@ fn proyecto_con_tres_archivos_anteriores_pasa_lo_propio_al_archivo_del_proyecto(
 
     let propio = carpeta.leer(PROPIO);
     assert!(propio.starts_with(&plantillas::instrucciones_del_proyecto()));
-    assert!(propio.contains(&marcas::inicio(marcas::LEGADO)));
+    assert!(
+        !propio.contains(&marcas::inicio(marcas::LEGADO)),
+        "{propio}"
+    );
+    assert!(propio.contains("## Instrucciones anteriores del proyecto"));
     assert!(propio.contains("2026-10-26"));
     assert_eq!(propio.matches(REGLA_PROPIA).count(), 1, "{propio}");
     for parrafo in [
@@ -367,7 +371,7 @@ fn canal_gemini_antiguo_se_archiva_sin_borrarse() {
         )),
         "Canal Claude ↔ Gemini"
     );
-    assert!(carpeta.existe(".gestor/gemini/tarea-en-curso.md"));
+    assert!(carpeta.existe(".gestor/gemini1/tarea-en-curso.md"));
 }
 
 #[test]
@@ -946,4 +950,69 @@ fn momento_valida_la_fecha_y_formatea_como_la_2_3_2() {
     assert!(Momento::new(2026, 1, 1, 24, 0, 0).is_err());
     assert!(Momento::new(2026, 13, 1, 0, 0, 0).is_err());
     assert!(Momento::new(0, 1, 1, 0, 0, 0).is_err());
+}
+
+/// La bandeja y la carpeta de la instancia 1 de antes pasan a su nombre con
+/// número, con su contenido; si ya existe el nombre nuevo, no se toca ninguna y se avisa.
+#[test]
+fn la_instancia_1_de_antes_pasa_a_su_nombre_con_numero() {
+    let carpeta = CarpetaTemporal::new();
+    let entorno = Entorno::default();
+    carpeta.escribir(
+        ".gestor/canal/claude.md",
+        "bandeja de Claude 1
+",
+    );
+    carpeta.escribir(
+        ".gestor/claude/tarea-en-curso.md",
+        "diario de Claude 1
+",
+    );
+    carpeta.escribir(
+        ".gestor/canal/codex.md",
+        "vieja
+",
+    );
+    carpeta.escribir(
+        ".gestor/canal/codex1.md",
+        "nueva
+",
+    );
+
+    let informe = entorno.inicializar(carpeta.ruta(), None, None);
+
+    assert!(!carpeta.existe(".gestor/canal/claude.md"));
+    assert_eq!(
+        carpeta.leer(".gestor/canal/claude1.md"),
+        "bandeja de Claude 1
+"
+    );
+    assert_eq!(
+        carpeta.leer(".gestor/claude1/tarea-en-curso.md"),
+        "diario de Claude 1
+"
+    );
+    assert!(!carpeta.existe(".gestor/claude"));
+    assert!(informe
+        .cambios()
+        .iter()
+        .any(|c| c.archivo == ".gestor/canal/claude1.md" && c.tipo == TipoDeCambio::Renombrado));
+    assert_eq!(
+        carpeta.leer(".gestor/canal/codex.md"),
+        "vieja
+"
+    );
+    assert_eq!(
+        carpeta.leer(".gestor/canal/codex1.md"),
+        "nueva
+"
+    );
+    assert!(
+        informe
+            .avisos()
+            .iter()
+            .any(|a| a.contains(".gestor/canal/codex.md no se ha renombrado")),
+        "{:?}",
+        informe.avisos()
+    );
 }

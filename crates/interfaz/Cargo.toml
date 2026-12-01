@@ -14,7 +14,12 @@ nucleo = { path = "../nucleo" }
 lanzador = { path = "../lanzador" }
 canal = { path = "../canal" }
 vigilante = { path = "../vigilante" }
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Procesos en marcha, para encontrar los vigilantes de una versión anterior de un proyecto. La
+# misma versión y funciones que usa el vigilante: no añade ningún paquete a Cargo.lock.
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+# Fechas y horas con la zona local. Sustituye a chrono, sin mantenimiento (RUSTSEC-2026-0543,
+# que recomienda jiff). Funciones por defecto: en Windows lleva su propia base de zonas.
+jiff = "1.0.3"
 thiserror = "2"
 # Ventana: eframe sin funciones por defecto, con el motor glow, las fuentes incluidas, X11 y
 # Wayland en Linux y accesibilidad (AccessKit).
@@ -25,6 +30,10 @@ rfd = "0.18"
 # bibliotecas/: solo HTTPS con rustls, sin OpenSSL del sistema, y en Windows con el
 # proxy de las opciones de internet.
 aviso-version-github = { path = "../../bibliotecas/aviso-version-github" }
+# Modo de inspección (--inspeccion --carpeta): gobierna la ventana sin abrirla, por JSON, con la
+# biblioteca común copiada en bibliotecas/. Lo usa solo el módulo inspeccion.
+inspeccion-egui = { path = "../../bibliotecas/inspeccion-egui" }
+serde_json = "1"
 
 # Icono del ejecutable en Windows: compila el recurso con el rc.exe del Windows SDK, que
 # busca en el registro. Sin funciones por defecto, que solo sirven para leer metadatos de Cargo.toml.
