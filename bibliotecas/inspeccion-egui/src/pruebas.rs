@@ -812,15 +812,13 @@ fn la_biblioteca_no_contiene_datos_privados() {
 fn las_formas_genericas_de_datos_privados_distinguen_lo_legitimo() {
     let unidad = format!("{}:{}carpeta", 'm', '\\');
     assert!(tiene_letra_de_unidad(&format!("está en {unidad}")));
-    assert!(!tiene_letra_de_unidad(
-        "https://code.claude.com/docs/en/settings"
-    ));
+    assert!(!tiene_letra_de_unidad("https://docs.rs/egui/latest/egui/"));
     assert!(tiene_ruta_personal_o_red_privada(&format!(
         "{0}home{0}x",
         '/'
     )));
     assert!(!tiene_ruta_personal_o_red_privada(
-        "~/.claude/settings.json"
+        "~/.config/aplicacion/ajustes.json"
     ));
     let ajeno = format!("alguien{}ejemplo.com", '@');
     assert_eq!(correos_no_admitidos(&ajeno), vec![ajeno]);

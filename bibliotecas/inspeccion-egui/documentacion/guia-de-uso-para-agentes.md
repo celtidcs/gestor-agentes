@@ -1,6 +1,6 @@
 # Guía de uso de inspeccion-egui para agentes
 
-Referencia de la versión 0.1.0. El protocolo (peticiones, respuestas, estado, destinos y códigos) está en el `README.md`, que viaja con las copias.
+Referencia de la versión 0.1.1. El protocolo (peticiones, respuestas, estado, destinos y códigos) está en el `README.md`, que viaja con las copias.
 
 ## 1. Qué hace y qué no
 
@@ -153,7 +153,7 @@ Los códigos y cuándo salen están en el `README.md`. Qué hacer con cada uno:
 
 ## 11. Pasar de una versión a otra
 
-La 0.1.0 es la primera versión: no hay nada de qué migrar. Al actualizar la copia de un programa a una versión futura:
+La 0.1.1 es compatible con la 0.1.0 (solo cambian datos de una prueba interna y el `Cargo.lock`, que fija `serde_json` en la 1.0.157 por los avisos RUSTSEC-2026-0649 y RUSTSEC-2026-0650): no hay nada de qué migrar. Al actualizar la copia de un programa a una versión futura:
 1. Sustituye su carpeta `bibliotecas/inspeccion-egui/` por la versión nueva, sin `target/` (N1).
 2. Lee el historial de cambios del `README.md` y este apartado en la versión nueva.
 3. Compara el módulo `inspeccion` del programa con el nuevo `examples/integracion_de_referencia.rs` y adáptalo.

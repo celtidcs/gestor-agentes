@@ -811,6 +811,156 @@ fn gitignore_con_la_entrada_no_se_toca() {
     }
 }
 
+// Exclusiones locales del repositorio (.git/info/exclude).
+
+/// Contenido del archivo .git de un worktree, que apunta a la carpeta de git de otro sitio.
+const GIT_DE_WORKTREE: &str = "gitdir: ../principal/.git/worktrees/demo\n";
+
+#[test]
+fn exclusiones_locales_con_la_entrada_dejan_el_gitignore_sin_tocar() {
+    for exclusiones in [".gestor/\n", "/.gestor\n", "# propio\n  .gestor/**  \n"] {
+        for gitignore in [None, Some(""), Some("bin/\n")] {
+            assert_eq!(
+                git::decidir_entrada_gestor(gitignore, Some(exclusiones)),
+                None,
+                "{exclusiones:?} {gitignore:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn exclusiones_locales_sin_la_entrada_no_cambian_nada() {
+    for exclusiones in [None, Some(""), Some("target/\n.gestorx/\n")] {
+        for gitignore in [None, Some("bin/"), Some(".gestor/\n")] {
+            assert_eq!(
+                git::decidir_entrada_gestor(gitignore, exclusiones),
+                git::anadir_entrada_gestor(gitignore),
+                "{exclusiones:?} {gitignore:?}"
+            );
+        }
+    }
+    assert!(git::decidir_entrada_gestor(Some("bin/"), Some("target/\n")).is_some());
+}
+
+#[test]
+fn las_exclusiones_locales_se_leen_solo_de_la_carpeta_git() {
+    let sin_git = CarpetaTemporal::new();
+    assert_eq!(
+        git::leer_exclusiones_locales(sin_git.ruta()).ok(),
+        Some(None)
+    );
+
+    let con_carpeta = CarpetaTemporal::new();
+    con_carpeta.crear_carpeta(git::CARPETA_GIT);
+    assert_eq!(
+        git::leer_exclusiones_locales(con_carpeta.ruta()).ok(),
+        Some(None)
+    );
+    con_carpeta.escribir(git::ARCHIVO_EXCLUSIONES_LOCALES, ".gestor/\n");
+    assert_eq!(
+        git::leer_exclusiones_locales(con_carpeta.ruta()).ok(),
+        Some(Some(String::from(".gestor/\n")))
+    );
+
+    let worktree = CarpetaTemporal::new();
+    worktree.escribir(git::CARPETA_GIT, GIT_DE_WORKTREE);
+    assert_eq!(
+        git::leer_exclusiones_locales(worktree.ruta()).ok(),
+        Some(None)
+    );
+}
+
+#[test]
+fn con_gestor_en_las_exclusiones_locales_no_se_crea_ni_se_toca_el_gitignore() {
+    let sin_gitignore = CarpetaTemporal::new();
+    sin_gitignore.escribir(git::ARCHIVO_EXCLUSIONES_LOCALES, "/.gestor/\n/AGENTS.md\n");
+    let mut informe = InformeDeInicializacion::new();
+    assert!(git::asegurar_ignorado(sin_gitignore.ruta(), &mut informe).is_ok());
+    assert!(!sin_gitignore.existe(git::ARCHIVO_IGNORADOS));
+    assert!(informe.cambios().is_empty(), "{}", informe.componer_texto());
+
+    let con_gitignore = CarpetaTemporal::new();
+    con_gitignore.escribir(git::ARCHIVO_EXCLUSIONES_LOCALES, ".gestor/\n");
+    con_gitignore.escribir(git::ARCHIVO_IGNORADOS, "bin/\n");
+    let mut informe = InformeDeInicializacion::new();
+    assert!(git::asegurar_ignorado(con_gitignore.ruta(), &mut informe).is_ok());
+    assert_eq!(con_gitignore.leer(git::ARCHIVO_IGNORADOS), "bin/\n");
+    assert!(informe.cambios().is_empty(), "{}", informe.componer_texto());
+}
+
+#[test]
+fn al_preparar_el_proyecto_se_respetan_las_exclusiones_locales() {
+    let carpeta = CarpetaTemporal::new();
+    carpeta.escribir(git::ARCHIVO_EXCLUSIONES_LOCALES, ".gestor/\n");
+    let entorno = Entorno::default();
+
+    let informe = entorno.inicializar(carpeta.ruta(), claude2(), None);
+
+    assert!(informe.errores().is_empty(), "{}", informe.componer_texto());
+    assert!(!carpeta.existe(git::ARCHIVO_IGNORADOS));
+    assert!(!informe
+        .cambios()
+        .iter()
+        .any(|c| c.archivo == git::ARCHIVO_IGNORADOS));
+}
+
+#[test]
+fn sin_gestor_en_las_exclusiones_locales_se_anade_al_gitignore() {
+    let bloque =
+        "# Canal, diarios y actas de los agentes (Gestor Agentes): no se versionan.\n.gestor/\n";
+    let carpeta = CarpetaTemporal::new();
+    carpeta.escribir(git::ARCHIVO_EXCLUSIONES_LOCALES, "target/\n");
+    let mut informe = InformeDeInicializacion::new();
+    assert!(git::asegurar_ignorado(carpeta.ruta(), &mut informe).is_ok());
+    assert_eq!(carpeta.leer(git::ARCHIVO_IGNORADOS), bloque);
+    assert!(hay_cambio(
+        &informe,
+        git::ARCHIVO_IGNORADOS,
+        TipoDeCambio::Creado
+    ));
+}
+
+#[test]
+fn con_git_de_worktree_se_anade_al_gitignore_como_antes() {
+    let bloque =
+        "# Canal, diarios y actas de los agentes (Gestor Agentes): no se versionan.\n.gestor/\n";
+    let carpeta = CarpetaTemporal::new();
+    carpeta.escribir(git::CARPETA_GIT, GIT_DE_WORKTREE);
+    carpeta.escribir(git::ARCHIVO_IGNORADOS, "bin/\n");
+    let mut informe = InformeDeInicializacion::new();
+    assert!(git::asegurar_ignorado(carpeta.ruta(), &mut informe).is_ok());
+    assert_eq!(
+        carpeta.leer(git::ARCHIVO_IGNORADOS),
+        format!("bin/\n\n{bloque}")
+    );
+    assert!(hay_cambio(
+        &informe,
+        git::ARCHIVO_IGNORADOS,
+        TipoDeCambio::Actualizado
+    ));
+}
+
+/// Si las exclusiones locales existen pero no se pueden leer (aquí, porque son una carpeta), el
+/// error se propaga y .gitignore no se toca: no se decide a ciegas.
+#[test]
+fn exclusiones_locales_ilegibles_dan_error_y_no_tocan_el_gitignore() {
+    let carpeta = CarpetaTemporal::new();
+    carpeta.crear_carpeta(git::ARCHIVO_EXCLUSIONES_LOCALES);
+    carpeta.escribir(git::ARCHIVO_IGNORADOS, "bin/\n");
+
+    let lectura = git::leer_exclusiones_locales(carpeta.ruta());
+    if let Err(error) = &lectura {
+        eprintln!("exclusiones locales ilegibles: {:?}", error.kind());
+    }
+    assert!(lectura.is_err(), "{lectura:?}");
+
+    let mut informe = InformeDeInicializacion::new();
+    assert!(git::asegurar_ignorado(carpeta.ruta(), &mut informe).is_err());
+    assert_eq!(carpeta.leer(git::ARCHIVO_IGNORADOS), "bin/\n");
+    assert!(informe.cambios().is_empty(), "{}", informe.componer_texto());
+}
+
 // Registro de huellas.
 
 #[test]

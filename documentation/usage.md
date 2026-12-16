@@ -96,7 +96,7 @@ El proyecto aparece en la lista; si la carpeta no tenía archivos de instruccion
 
 Abrir un proyecto con un agente
 
-Haz un clic sobre el proyecto para seleccionarlo y pulsa el botón del agente con el que quieras trabajar. El doble clic sobre un proyecto no hace nada, y es a propósito: así no se abre ningún proyecto sin querer con el agente equivocado.
+Haz un clic en cualquier parte de la fila del proyecto, sobre su nombre, su ruta, su fecha o su estado, para seleccionarlo. La fila elegida se pinta entera de color morado y su nombre pasa a blanco, así que siempre se ve qué proyecto está seleccionado. Si la ruta de un proyecto no cabe en la ventana, se muestra acortada con puntos suspensivos y se ve entera al pasar el puntero por encima. Después pulsa el botón del agente con el que quieras trabajar. El doble clic sobre un proyecto no hace nada, y es a propósito: así no se abre ningún proyecto sin querer con el agente equivocado.
 
 Al pulsar el botón, la barra de estado dice que está preparando el proyecto para ese agente. Durante esa preparación, que dura muy poco, la aplicación revisa la carpeta y crea o pone al día las instrucciones de los agentes, el espacio donde se dejan mensajes y el repositorio git. Después abre una ventana de terminal titulada con el agente y el proyecto, por ejemplo Claude 1 · Mi proyecto, ya situada en la carpeta del proyecto y con el agente en marcha. La barra de estado lo confirma con un texto como Claude 1 abierto en Mi proyecto.
 

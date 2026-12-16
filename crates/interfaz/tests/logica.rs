@@ -490,6 +490,77 @@ fn estado_del_agente_segun_lo_detectado() {
     );
 }
 
+/// 3.11.0: la fila del proyecto elegido tiene su propio fondo; las demás conservan las franjas, y
+/// la cabecera (fila 0) nunca se pinta como elegida.
+#[test]
+fn color_de_cada_fila_de_proyectos() {
+    use tema::{color_de_fila_de_proyectos as color, SELECCION_DE_FILA};
+    let franja = tema::SUPERFICIE_SENALADA;
+    assert_eq!(color(0, None, franja), None);
+    assert_eq!(color(1, None, franja), Some(franja));
+    assert_eq!(color(2, None, franja), None);
+    assert_eq!(color(1, Some(0), franja), Some(SELECCION_DE_FILA));
+    assert_eq!(color(2, Some(1), franja), Some(SELECCION_DE_FILA));
+    assert_eq!(color(0, Some(0), franja), None);
+    assert_eq!(color(3, Some(1), franja), Some(franja));
+    assert_eq!(color(4, Some(1), franja), None);
+    for distinto in [
+        tema::SUPERFICIE,
+        tema::SUPERFICIE_ALTA,
+        tema::SUPERFICIE_SENALADA,
+        tema::FONDO,
+    ] {
+        assert_ne!(SELECCION_DE_FILA, distinto);
+    }
+}
+
+/// 3.11.0: la razón de contraste sigue la fórmula de WCAG 2.2, con sus extremos.
+#[test]
+fn contraste_de_wcag_entre_dos_colores() {
+    use eframe::egui::Color32;
+    let medido = tema::contraste(Color32::WHITE, Color32::BLACK);
+    assert!((medido - 21.0).abs() < 0.01, "{medido}");
+    assert!((tema::contraste(tema::TEXTO, tema::TEXTO) - 1.0).abs() < f32::EPSILON);
+    assert!(
+        (tema::contraste(tema::TEXTO, tema::FONDO) - tema::contraste(tema::FONDO, tema::TEXTO))
+            .abs()
+            < f32::EPSILON
+    );
+    // Gris medio #777777: luminancia 0,1845, contraste con el blanco 4,48 (por debajo de AA).
+    let gris = tema::contraste(Color32::WHITE, Color32::from_gray(0x77));
+    assert!((gris - 4.48).abs() < 0.01, "{gris}");
+}
+
+/// 3.11.0: el nombre elegido se pinta con el color de texto fuerte del tema, que es blanco y
+/// distinto del texto normal, y tanto él como el texto normal de la fila elegida se leen sobre
+/// su fondo con el contraste de WCAG 2.2 AA.
+#[test]
+fn el_texto_de_la_fila_elegida_se_lee_y_el_nombre_va_en_blanco() {
+    use eframe::egui::{self, Color32};
+    let contexto = egui::Context::default();
+    tema::aplicar(&contexto);
+    let visuales = &contexto.global_style().visuals;
+    let fuerte = visuales.strong_text_color();
+    assert_eq!(fuerte, Color32::WHITE);
+    assert_ne!(fuerte, visuales.text_color());
+    for (texto, color) in [("fuerte", fuerte), ("normal", visuales.text_color())] {
+        let medido = tema::contraste(color, tema::SELECCION_DE_FILA);
+        assert!(
+            medido >= tema::CONTRASTE_MINIMO_DE_TEXTO,
+            "texto {texto}: {medido}"
+        );
+    }
+}
+
+/// 3.11.0: la ruta ocupa lo que dejan libre las demás columnas, nunca menos que su mínimo.
+#[test]
+fn ancho_de_la_ruta_en_la_tabla_de_proyectos() {
+    use tema::{ancho_de_la_ruta_en_la_tabla as ancho, ANCHO_MINIMO_DE_LA_RUTA_EN_LA_TABLA};
+    assert!((ancho(900.0, 500.0) - 400.0).abs() < f32::EPSILON);
+    assert!((ancho(900.0, 800.0) - ANCHO_MINIMO_DE_LA_RUTA_EN_LA_TABLA).abs() < f32::EPSILON);
+    assert!((ancho(100.0, 500.0) - ANCHO_MINIMO_DE_LA_RUTA_EN_LA_TABLA).abs() < f32::EPSILON);
+}
+
 #[test]
 fn color_de_cada_estado_del_agente() {
     use perfiles::EstadoDelAgente::{FaltaLaCuenta, Localizado, NoEncontrado, SinComprobar};

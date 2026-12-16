@@ -2,7 +2,8 @@
 //! escritura atómica, creación solo si falta y respaldo antes de una sustitución.
 //!
 //! Todo lo que se escribe aquí queda dentro de la carpeta del proyecto. Los respaldos van a
-//! .gestor/respaldos/, que git ignora porque .gestor/ entero está en .gitignore.
+//! .gestor/respaldos/, que git ignora porque .gestor/ entero está excluido, en .gitignore o en
+//! .git/info/exclude.
 
 use std::fs;
 use std::io;

@@ -1,7 +1,7 @@
-//! Servicio de git del proyecto: asegura que el proyecto está bajo git y que .gestor/ está en
-//! .gitignore. Las órdenes se lanzan con un [`EjecutorDeProcesos`] inyectado, con los argumentos
-//! como lista y la opción -c safe.directory en cada una, sin tocar nunca la configuración global
-//! de git.
+//! Servicio de git del proyecto: asegura que el proyecto está bajo git y que .gestor/ está
+//! excluido en .gitignore o en las exclusiones locales del repositorio. Las órdenes se lanzan con
+//! un [`EjecutorDeProcesos`] inyectado, con los argumentos como lista y la opción
+//! -c safe.directory en cada una, sin tocar nunca la configuración global de git.
 
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -19,6 +19,16 @@ pub const PROGRAMA_GIT: &str = "git";
 
 /// Archivo de exclusiones de git, relativo a la raíz del proyecto.
 pub const ARCHIVO_IGNORADOS: &str = ".gitignore";
+
+/// Carpeta de git del repositorio, relativa a la raíz del proyecto. Solo si es una carpeta se
+/// buscan dentro las exclusiones locales; en un worktree es un archivo y se deja como está.
+pub const CARPETA_GIT: &str = ".git";
+
+/// Exclusiones locales del repositorio, relativas a la raíz del proyecto: el archivo
+/// $GIT_COMMON_DIR/info/exclude, que en un repositorio normal es .git/info/exclude y que git
+/// aplica como si estuviera en la raíz del árbol, pero que no se versiona ni se publica
+/// (https://git-scm.com/docs/gitignore, apartados DESCRIPTION y PATTERN FORMAT).
+pub const ARCHIVO_EXCLUSIONES_LOCALES: &str = ".git/info/exclude";
 
 /// Entrada que excluye .gestor/ del control de versiones.
 pub const ENTRADA_GESTOR: &str = ".gestor/";
@@ -249,15 +259,22 @@ impl<'a> ServicioGit<'a> {
     }
 }
 
-/// Añade .gestor/ a .gitignore si no está, conservando el formato del archivo.
+/// Añade .gestor/ a .gitignore si no está ni en .gitignore ni en las exclusiones locales del
+/// repositorio (.git/info/exclude), conservando el formato del archivo. Si ya está excluido en
+/// las exclusiones locales, no crea ni toca .gitignore.
 ///
 /// # Errors
 ///
-/// Devuelve el error de disco si no se puede leer o escribir .gitignore.
+/// Devuelve el error de disco si no se pueden leer .gitignore o las exclusiones locales, o no se
+/// puede escribir .gitignore.
 pub fn asegurar_ignorado(raiz: &Path, informe: &mut InformeDeInicializacion) -> io::Result<()> {
+    let exclusiones_locales = leer_exclusiones_locales(raiz)?;
     let ruta = archivos::ruta(raiz, ARCHIVO_IGNORADOS);
     let leido = archivos::leer(&ruta)?;
-    let Some(nuevo) = anadir_entrada_gestor(leido.as_ref().map(|(texto, _)| texto.as_str())) else {
+    let Some(nuevo) = decidir_entrada_gestor(
+        leido.as_ref().map(|(texto, _)| texto.as_str()),
+        exclusiones_locales.as_deref(),
+    ) else {
         return Ok(());
     };
     let formato = leido
@@ -278,15 +295,41 @@ pub fn asegurar_ignorado(raiz: &Path, informe: &mut InformeDeInicializacion) -> 
     Ok(())
 }
 
+/// Lee las exclusiones locales del repositorio (.git/info/exclude). Devuelve nada si .git no es
+/// una carpeta, como en un worktree, donde .git es un archivo que apunta a otro sitio y no se
+/// sigue, o si el archivo de exclusiones no existe.
+///
+/// # Errors
+///
+/// Devuelve el error de disco si el archivo existe pero no se puede leer.
+pub fn leer_exclusiones_locales(raiz: &Path) -> io::Result<Option<String>> {
+    if !archivos::ruta(raiz, CARPETA_GIT).is_dir() {
+        return Ok(None);
+    }
+    let leido = archivos::leer(&archivos::ruta(raiz, ARCHIVO_EXCLUSIONES_LOCALES))?;
+    Ok(leido.map(|(texto, _)| texto))
+}
+
+/// Decide el texto nuevo de .gitignore a partir de su texto actual y del de las exclusiones
+/// locales del repositorio, sin tocar el disco. Devuelve nada si .gestor/ ya está excluido en
+/// alguno de los dos; si no, el de [`anadir_entrada_gestor`].
+#[must_use]
+pub fn decidir_entrada_gestor(
+    gitignore_actual: Option<&str>,
+    exclusiones_locales: Option<&str>,
+) -> Option<String> {
+    if exclusiones_locales.is_some_and(contiene_entrada_gestor) {
+        return None;
+    }
+    anadir_entrada_gestor(gitignore_actual)
+}
+
 /// Texto de .gitignore con la exclusión de .gestor/ añadida al final, o nada si ya estaba en
 /// alguna de sus formas equivalentes.
 #[must_use]
 pub fn anadir_entrada_gestor(texto_actual: Option<&str>) -> Option<String> {
     let texto = texto_actual.unwrap_or_default();
-    let ya_esta = texto
-        .split('\n')
-        .any(|linea| ENTRADAS_EQUIVALENTES.contains(&linea.trim()));
-    if ya_esta {
+    if contiene_entrada_gestor(texto) {
         return None;
     }
     let bloque = format!("{COMENTARIO_ENTRADA}\n{ENTRADA_GESTOR}\n");
@@ -295,6 +338,15 @@ pub fn anadir_entrada_gestor(texto_actual: Option<&str>) -> Option<String> {
     }
     let separador = if texto.ends_with('\n') { "" } else { "\n" };
     Some(format!("{texto}{separador}\n{bloque}"))
+}
+
+/// Verdadero si algún renglón de un archivo de exclusiones de git es, sin los espacios de los
+/// extremos, una de las formas equivalentes de excluir .gestor/.
+#[must_use]
+pub fn contiene_entrada_gestor(texto: &str) -> bool {
+    texto
+        .split('\n')
+        .any(|linea| ENTRADAS_EQUIVALENTES.contains(&linea.trim()))
 }
 
 /// Argumentos de una orden de git con -c safe.directory=<raíz con barras normales> delante.

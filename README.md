@@ -98,7 +98,7 @@ La parte vigilante genera el ejecutable gestor-vigilante, que vigila el canal po
 
 La parte interfaz es la ventana, hecha con eframe y egui, y genera el ejecutable gestor-agentes.
 
-La biblioteca común aviso-version-github, en su versión 0.3.0 y copiada entera en la carpeta bibliotecas, consulta en GitHub si hay una versión nueva. La usan el núcleo, para los ajustes, y la interfaz, que es la que hace la consulta. La biblioteca común deteccion-agentes, en su versión 0.3.0 y copiada también en esa carpeta, encuentra las cuentas de Claude Code, Codex y agy que hay en el equipo. La usan el núcleo, que busca las cuentas, y el lanzador, que abre cada una con su ajuste de entorno. La biblioteca común inspeccion-egui, en su versión 0.1.0 y copiada también allí, permite inspeccionar la ventana sin abrirla con la opción --inspeccion; la usa la interfaz.
+La biblioteca común aviso-version-github, en su versión 0.3.1 y copiada entera en la carpeta bibliotecas, consulta en GitHub si hay una versión nueva. La usan el núcleo, para los ajustes, y la interfaz, que es la que hace la consulta. La biblioteca común deteccion-agentes, en su versión 0.3.0 y copiada también en esa carpeta, encuentra las cuentas de Claude Code, Codex y agy que hay en el equipo. La usan el núcleo, que busca las cuentas, y el lanzador, que abre cada una con su ajuste de entorno. La biblioteca común inspeccion-egui, en su versión 0.1.1 y copiada también allí, permite inspeccionar la ventana sin abrirla con la opción --inspeccion; la usa la interfaz.
 
 La versión se declara en un solo sitio, el Cargo.toml de la raíz, y sigue Semantic Versioning.
 

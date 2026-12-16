@@ -585,6 +585,13 @@ impl Aplicacion {
         self.seleccion.as_deref()
     }
 
+    /// Posición del proyecto seleccionado en [`Self::filas`] (0 es el primero), para resaltar su
+    /// fila en la tabla. `None` si no hay ninguno seleccionado.
+    #[must_use]
+    pub fn posicion_de_la_seleccion(&self) -> Option<usize> {
+        self.posicion_de(self.seleccion.as_deref()?)
+    }
+
     /// Indica si hay un trabajo en curso.
     #[must_use]
     pub const fn ocupada(&self) -> bool {
@@ -642,11 +649,7 @@ impl Aplicacion {
         if !self.edicion_activa() {
             return;
         }
-        let Some(posicion) = self
-            .filas
-            .iter()
-            .position(|fila| fila.registro.ruta() == ruta)
-        else {
+        let Some(posicion) = self.posicion_de(ruta) else {
             return;
         };
         let fila = self.filas.remove(posicion);
@@ -1012,8 +1015,15 @@ impl Aplicacion {
     }
 
     fn fila_seleccionada(&self) -> Option<&Fila> {
-        let ruta = self.seleccion.as_deref()?;
-        self.filas.iter().find(|fila| fila.registro.ruta() == ruta)
+        self.posicion_de_la_seleccion()
+            .and_then(|posicion| self.filas.get(posicion))
+    }
+
+    /// Posición en [`Self::filas`] del proyecto de esa ruta, si está en la lista.
+    fn posicion_de(&self, ruta: &str) -> Option<usize> {
+        self.filas
+            .iter()
+            .position(|fila| fila.registro.ruta() == ruta)
     }
 
     fn registros(&self) -> Vec<ProyectoRegistrado> {

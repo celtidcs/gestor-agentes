@@ -67,7 +67,7 @@ Antes de tocar código, lee `.gestor/consulta/codigo.md`. Tres reglas no se nego
 
 ## 7. Versiones y publicación
 
-- Todo proyecto está bajo git, con `.gestor/` en su `.gitignore`. Versión con Semantic Versioning 2.0.0 (https://semver.org/lang/es/), declarada en un solo sitio, el manifiesto; etiqueta `vMAYOR.MENOR.PARCHE` por entrega.
+- Todo proyecto está bajo git, con `.gestor/` excluido en su `.gitignore` o en `.git/info/exclude`. Versión con Semantic Versioning 2.0.0 (https://semver.org/lang/es/), declarada en un solo sitio, el manifiesto; etiqueta `vMAYOR.MENOR.PARCHE` por entrega.
 - Los mensajes de commit dicen quién implementó y quién verificó.
 - **Prohibido** publicar, distribuir o hacer push sin la autorización explícita del Director para esa publicación concreta, después de su prueba humana del candidato.
 

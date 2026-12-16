@@ -239,19 +239,86 @@ impl Ventana {
     /// Panel central: la tabla de proyectos.
     fn panel_de_la_tabla(&self, ui: &mut egui::Ui, ordenes: &mut Vec<Orden>) {
         let edicion = self.aplicacion.edicion_activa();
+        let elegida = self.aplicacion.posicion_de_la_seleccion();
         egui::Frame::new().fill(tema::SUPERFICIE).show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                let ancho_de_la_ruta = tema::ancho_de_la_ruta_en_la_tabla(
+                    ui.available_width() - ui.spacing().scroll.bar_width,
+                    self.ancho_sin_la_ruta(ui),
+                );
                 egui::Grid::new("proyectos")
                     .num_columns(textos::COLUMNAS.len() + tema::COLUMNAS_DE_ACCION_DE_PROYECTOS)
-                    .striped(true)
+                    .with_row_color(move |fila, estilo| {
+                        tema::color_de_fila_de_proyectos(
+                            fila,
+                            elegida,
+                            estilo.visuals.faint_bg_color,
+                        )
+                    })
                     .spacing(tema::ESPACIADO_DE_TABLA)
-                    .show(ui, |ui| self.tabla(ui, edicion, ordenes));
+                    .show(ui, |ui| self.tabla(ui, edicion, ancho_de_la_ruta, ordenes));
             });
         });
     }
 
-    fn tabla(&self, ui: &mut egui::Ui, edicion: bool, ordenes: &mut Vec<Orden>) {
+    /// Ancho de las columnas de la tabla de proyectos que no son la ruta, con las separaciones
+    /// entre todas las columnas: cada una mide lo que su texto más ancho, cabecera incluida.
+    fn ancho_sin_la_ruta(&self, ui: &egui::Ui) -> f32 {
+        let ancho = |texto: egui::WidgetText| {
+            texto
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                )
+                .size()
+                .x
+        };
+        let relleno_de_boton = 2.0 * ui.spacing().button_padding.x;
+        let columna = |cabecera: &str, celdas: &mut dyn Iterator<Item = f32>| {
+            celdas.fold(ancho(RichText::new(cabecera).strong().into()), f32::max)
+        };
+        let filas = self.aplicacion.filas();
+        let [nombre, _, fecha, estado] = textos::COLUMNAS;
+        let nombres = columna(
+            nombre,
+            &mut filas.iter().map(|fila| {
+                ancho(
+                    RichText::new(fila.registro.nombre())
+                        .size(tema::TAMANO_TEXTO)
+                        .into(),
+                ) + relleno_de_boton
+            }),
+        );
+        let fechas = columna(
+            fecha,
+            &mut filas
+                .iter()
+                .map(|fila| ancho(fila.fecha_visible.as_str().into())),
+        );
+        let estados = columna(
+            estado,
+            &mut filas.iter().map(|fila| ancho(fila.estado.texto().into())),
+        );
+        let quitar = ancho(
+            RichText::new(textos::BOTON_QUITAR)
+                .size(tema::TAMANO_PEQUENO)
+                .strong()
+                .into(),
+        ) + relleno_de_boton;
+        let separaciones = textos::COLUMNAS.len() as f32 * tema::ESPACIADO_DE_TABLA[0];
+        nombres + fechas + estados + quitar + separaciones
+    }
+
+    fn tabla(
+        &self,
+        ui: &mut egui::Ui,
+        edicion: bool,
+        ancho_de_la_ruta: f32,
+        ordenes: &mut Vec<Orden>,
+    ) {
         for cabecera in textos::COLUMNAS {
             ui.label(
                 RichText::new(cabecera)
@@ -266,12 +333,18 @@ impl Ventana {
             let ruta = fila.registro.ruta();
             let elegida = self.aplicacion.seleccion() == Some(ruta);
             let nombre = RichText::new(fila.registro.nombre()).size(tema::TAMANO_TEXTO);
-            if ui.selectable_label(elegida, nombre).clicked() {
+            // strong() da el color de texto más fuerte del tema, no otra letra: el nombre elegido
+            // se pinta en blanco.
+            let nombre = if elegida { nombre.strong() } else { nombre };
+            let pulsada = [
+                nombre_que_elige(ui, elegida, nombre),
+                ruta_que_elige(ui, ruta, ancho_de_la_ruta),
+                celda_que_elige(ui, fila.fecha_visible.as_str()),
+                celda_que_elige(ui, fila.estado.texto()),
+            ];
+            if pulsada.contains(&true) {
                 ordenes.push(Orden::Seleccionar(ruta.to_owned()));
             }
-            ui.label(ruta);
-            ui.label(fila.fecha_visible.as_str());
-            ui.label(fila.estado.texto());
             let quitar = egui::Button::new(
                 RichText::new(textos::BOTON_QUITAR)
                     .size(tema::TAMANO_PEQUENO)
@@ -488,6 +561,40 @@ fn boton(ui: &mut egui::Ui, texto: &str, color: Color32, activo: bool) -> bool {
         .fill(fondo)
         .corner_radius(tema::RADIO_DE_BOTON);
     ui.add_enabled(activo, boton).clicked()
+}
+
+/// Celda de texto de la tabla de proyectos que, al pulsarla, elige su fila (3.11.0). Su texto se
+/// sigue pudiendo seleccionar arrastrando, para copiar una ruta. Devuelve si se ha pulsado.
+fn celda_que_elige(ui: &mut egui::Ui, texto: &str) -> bool {
+    ui.add(egui::Label::new(texto).sense(egui::Sense::click()))
+        .clicked()
+}
+
+/// Nombre de una fila de la tabla de proyectos, que la elige al pulsarlo. El nombre elegido se
+/// pinta con el mismo fondo que su fila; el cambio de fondo se queda en esta celda para que el
+/// texto que se marca arrastrando conserve el fondo de selección general.
+fn nombre_que_elige(ui: &mut egui::Ui, elegida: bool, nombre: RichText) -> bool {
+    ui.scope(|ui| {
+        ui.visuals_mut().selection.bg_fill = tema::SELECCION_DE_FILA;
+        ui.selectable_label(elegida, nombre).clicked()
+    })
+    .inner
+}
+
+/// Ruta de una fila de la tabla de proyectos, que la elige al pulsarla. Se acorta con puntos
+/// suspensivos a `ancho` para que las columnas siguientes quepan; con el puntero encima se ve
+/// entera.
+fn ruta_que_elige(ui: &mut egui::Ui, ruta: &str, ancho: f32) -> bool {
+    ui.scope(|ui| {
+        ui.set_max_width(ancho);
+        ui.add(
+            egui::Label::new(ruta)
+                .truncate()
+                .sense(egui::Sense::click()),
+        )
+        .clicked()
+    })
+    .inner
 }
 
 impl Ventana {

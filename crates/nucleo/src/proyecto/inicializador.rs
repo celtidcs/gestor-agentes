@@ -2,7 +2,8 @@
 //!
 //! Pasos, en este orden:
 //!
-//! 1. Repositorio git y exclusión de .gestor/ en .gitignore.
+//! 1. Repositorio git y exclusión de .gestor/ en .gitignore, salvo que ya esté en
+//!    .git/info/exclude.
 //! 2. Si falta el archivo propio del proyecto (.gestor/instrucciones-del-proyecto.md), lectura del
 //!    texto propio que haya en los archivos de instrucciones anteriores. Va antes del paso 3
 //!    porque ese paso se lleva GEMINI.md.
@@ -159,7 +160,7 @@ impl<'a> InicializadorDeProyecto<'a> {
         informe
     }
 
-    /// Repositorio git y .gitignore con .gestor/.
+    /// Repositorio git y .gestor/ excluido en .gitignore o en .git/info/exclude.
     fn asegurar_git(&self, raiz: &Path, informe: &mut InformeDeInicializacion) {
         self.git.asegurar_repositorio(raiz, informe);
         paso(informe, git::ARCHIVO_IGNORADOS, |informe| {

@@ -3,6 +3,22 @@ Historial de cambios
 Este historial recoge lo que cambia en cada versión, contado para quien usa la aplicación. Las versiones siguen la numeración de Semantic Versioning: mayor, menor y corrección.
 
 
+3.11.0, del 16 de diciembre de 2026. Se ve qué proyecto está seleccionado
+
+La fila del proyecto seleccionado se resalta entera. Hasta ahora, al pulsar un proyecto solo cambiaba un poco el fondo de su nombre, con un tono casi igual al de las franjas de la tabla, y no se sabía bien si se había elegido el proyecto que se quería. Ahora toda la fila elegida se pinta con un fondo morado, distinto del de las demás filas y del que aparece al pasar el puntero, y su nombre se pinta en blanco. Además, el proyecto se puede seleccionar pulsando en cualquier parte de su fila, también sobre la ruta, la fecha o el estado, y no solo sobre el nombre. El texto de esas celdas se sigue pudiendo marcar arrastrando para copiarlo, y lo marcado se distingue sobre el morado de la fila elegida.
+
+Las rutas largas ya no esconden el resto de la fila. Hasta ahora, con la ventana a su tamaño inicial y un proyecto en una carpeta de ruta larga, las columnas de la fecha, el estado y el botón Quitar quedaban fuera de la vista hasta que se desplazaba la tabla. Ahora la ruta se acorta con puntos suspensivos para que el resto de la fila quepa en la ventana, y al pasar el puntero por encima se ve entera.
+
+La biblioteca serde, que la aplicación usa para leer y escribir sus archivos de configuración, sube de la versión 1.0.229, retirada de crates.io por sus autores, a la 1.0.230.
+
+
+3.10.1, del 7 de diciembre de 2026. Respeto a las exclusiones locales de git y una corrección de seguridad
+
+El .gitignore se queda como está si el proyecto ya excluye .gestor/ en .git/info/exclude. Hay proyectos que no quieren que su .gitignore, que se publica con el código, mencione nada del trabajo con agentes, y por eso excluyen la carpeta .gestor/ en .git/info/exclude, el archivo de exclusiones locales que git aplica igual pero que nunca se versiona. Hasta ahora la aplicación no miraba ese archivo y volvía a añadir .gestor/ al .gitignore cada vez que abría un agente. Ahora, si .gestor/ ya está en .git/info/exclude, en cualquiera de las formas que la aplicación reconoce, no crea ni modifica el .gitignore. Si no está en ninguno de los dos, se añade al .gitignore como antes. En un worktree, donde .git es un archivo y no una carpeta, todo sigue igual que antes. Las normas que la aplicación deja a los agentes dicen también que vale cualquiera de los dos sitios.
+
+Corrección de seguridad en el tratamiento de JSON. La biblioteca serde_json pasa a la versión 1.0.157, que corrige dos fallos publicados: al deserializar un RawValue desde un mapa se saltaba la validación del JSON (RUSTSEC-2026-0649), y al analizar como Value un texto no fiable se podía desbordar la pila (RUSTSEC-2026-0650). Por el mismo motivo, las copias de las bibliotecas comunes pasan a sus versiones de corrección, aviso-version-github 0.3.1 e inspeccion-egui 0.1.1, que llevan ya esa versión de serde_json y no cambian nada de lo que hace la aplicación. Además, la dependencia indirecta pin-project-lite pasa a la versión 0.2.19, porque la que se usaba se había retirado de crates.io.
+
+
 3.10.0, del 1 de diciembre de 2026. El equipo a la vista y menos fallos conocidos
 
 El Jefe ve a su equipo. El vigilante tiene una opción nueva, --equipo, que dice quién es el Jefe y, de cada ayudante, si tiene la sesión abierta, si está vigilando el canal, cuándo fue su último latido y cuándo recibió el último encargo del Jefe. Si un ayudante tiene la sesión abierta y no tiene encargos, o ya ha cerrado todos, lo avisa para que el Jefe le reparta trabajo. Cuando el Director añade o quita un ayudante, el vigilante del Jefe se lo dice con la marca [EQUIPO CAMBIADO]. El arranque de los agentes pide tomar los ayudantes solo del apartado de papeles del estado y comprobarlos con --equipo. Un encargo terminado se cierra en la bandeja con una línea HECHO.

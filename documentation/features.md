@@ -5,7 +5,7 @@ Todas las funcionalidades están disponibles en Windows y en Linux. Gestor Agent
 
 Lista de proyectos
 
-La pestaña Proyectos muestra cada proyecto registrado con su nombre, su ruta, la fecha de la última apertura y su estado. El estado se calcula en el momento mirando los archivos de instrucciones del proyecto. Es Sin configurar si no hay ninguno; Configurado si AGENTS.md lleva el núcleo común y existe .gestor/instrucciones-del-proyecto.md; y Formato antiguo en cualquier otro caso, por ejemplo un proyecto que todavía tiene los archivos de una versión anterior. Un proyecto en formato antiguo se pone al día la próxima vez que se abre. Los proyectos se seleccionan con un clic. El doble clic está desactivado, para que nadie abra un proyecto con el agente equivocado por accidente.
+La pestaña Proyectos muestra cada proyecto registrado con su nombre, su ruta, la fecha de la última apertura y su estado. El estado se calcula en el momento mirando los archivos de instrucciones del proyecto. Es Sin configurar si no hay ninguno; Configurado si AGENTS.md lleva el núcleo común y existe .gestor/instrucciones-del-proyecto.md; y Formato antiguo en cualquier otro caso, por ejemplo un proyecto que todavía tiene los archivos de una versión anterior. Un proyecto en formato antiguo se pone al día la próxima vez que se abre. Los proyectos se seleccionan con un clic en cualquier celda de texto de su fila, y la fila elegida se resalta entera con un fondo morado y el nombre en blanco. Las rutas que no caben se acortan con puntos suspensivos, para que la fecha, el estado y el botón Quitar queden siempre a la vista, y se ven enteras al pasar el puntero por encima. El doble clic está desactivado, para que nadie abra un proyecto con el agente equivocado por accidente.
 
 
 Agregar, quitar y eliminar
@@ -24,7 +24,7 @@ Preparación automática del proyecto al abrirlo
 
 Cada vez que se abre un proyecto con cualquier perfil, la aplicación comprueba sus archivos: si no existen los crea y, si existen, los pone al día. El trabajo se hace en segundo plano para no congelar la ventana, y sigue este orden.
 
-Primero se asegura el repositorio git. Si la carpeta no es un repositorio se ejecuta git init, y la entrada .gestor/ se añade al .gitignore, porque el canal de los agentes no se versiona. Si git no está instalado, se avisa y se sigue adelante.
+Primero se asegura el repositorio git. Si la carpeta no es un repositorio se ejecuta git init, y la entrada .gestor/ se añade al .gitignore, porque el canal de los agentes no se versiona. Si el proyecto ya excluye .gestor/ en .git/info/exclude, que no se publica, el .gitignore no se crea ni se toca. Si git no está instalado, se avisa y se sigue adelante.
 
 Si el proyecto todavía no tiene su archivo propio, .gestor/instrucciones-del-proyecto.md, se lee antes el texto propio que haya en sus archivos de instrucciones anteriores, CLAUDE.md, AGENTS.md y GEMINI.md, para no perderlo en los pasos siguientes.
 
